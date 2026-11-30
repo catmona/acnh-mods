@@ -36,11 +36,17 @@ PL_PAUSED = 0x178                 # u32: cWait update's own first check returns 
 PL_INDEX = 0x1ee8                 # u8: this player's index (< 8)
 PL_ACTION_HDR = 0x18e0            # 0x20 bytes the wand's select fn (0x2383978) copies as its action data header
 LOCAL_PLAYER = 0x538e168          # bss u8: the local player's index (GOT 0x4ab5038, 2915 refs; callers clamp < 8)
-# input: the game's own poller (0x37ab1b0) asks GetNpadStyleSet, then calls the GetNpadStates of that style. Peanuts
-# reports the Thor's pad as full key on npad 0; a Switch in handheld mode reports npad 0x20 as handheld
+# input: the game's own poller (0x37ab1b0, its only caller of each of these) asks GetNpadStyleSet for an npad, then
+# calls the GetNpadStates of the style that is set, JoyDual before FullKey (0x37ab234-0x37ab244); the mod does the
+# same, so it never reads a style that is not attached. Both npad ids it reads, 0 and 0x20 (handheld), are in the
+# game's SetSupportedNpadIdType list (0x37aaf24, 9 ids). Peanuts reports the Thor's pad as full key on npad 0; a Switch
+# reports handheld on 0x20, and detached Joy-Cons held together as JoyDual on 0
+PLT_NPAD_STYLESET = 0x3f05530     # nn::hid::GetNpadStyleSet(const u32& npad id) -> NpadStyleSet bits in w0
+PLT_NPAD_JOYDUAL = 0x3f05540      # nn::hid::GetNpadStates(NpadJoyDualState*, int count, const u32& npad id)
 PLT_NPAD_FULLKEY = 0x3f05550      # nn::hid::GetNpadStates(NpadFullKeyState*, int count, const u32& npad id)
 PLT_NPAD_HANDHELD = 0x3f05580     # nn::hid::GetNpadStates(NpadHandheldState*, int count, const u32& npad id)
-NPAD_STATE, NPAD_BUTTONS = 0x28, 8    # state size; u64 buttons (nn::hid NpadButton) at +8
+STYLE_FULLKEY, STYLE_HANDHELD, STYLE_JOYDUAL = 0, 1, 2    # NpadStyleSet bit numbers
+NPAD_STATE, NPAD_BUTTONS = 0x28, 8    # state size (all three styles); u64 buttons (nn::hid NpadButton) at +8
 # player flags (Static RE 2:40 AM)
 FLAG_CHECK = 0x264bce0            # (const u8* player index, const {vtbl, char*}* name) -> w0 != 0 when set
 GOT_NAMEKEY_VT = 0x4ab2020        # [this] + 0x10 is the name key's vtable
@@ -63,19 +69,18 @@ SUIT_SLOT = 4                     # OutfitItems slot of the suit
 HOLD_FRAMES = 40                  # D-pad Down held this many cWait frames fires once
 BTN_DOWN = 0x8000                 # NpadButton Down (bit 15)
 DOWN_BIT = BTN_DOWN.bit_length() - 1
-# each style is read every other frame, and only a fresh read showing Down counts (a style's kept value may be from
-# before the player left the idle state), so a hold counts once per 2 frames: 20 counts = 40 frames
+# each npad (0, then 0x20) is read every other frame, and only a fresh read showing Down counts (an npad's kept value
+# may be from before the player left the idle state), so a hold counts once per 2 frames: 20 counts = 40 frames
 HOLD_COUNT = HOLD_FRAMES // 2
 CHECK_EVERY = 8                   # while the mod's suit is on, look at the suit slot every 8th idle frame
-
-assert PLT_NPAD_HANDHELD - PLT_NPAD_FULLKEY == 0x30     # the handler picks the PLT entry as FULLKEY + 0x30 * style
 
 HOOKS = [Hook('Wait', WAIT_UPDATE, 'sub sp, sp, #0xa0', WAIT_GAPS, 'wait')]
 
 # the module's state, one bss block (x21 in the handler)
 ST_TICK, ST_BTN, ST_DN, ST_OURS, ST_REC, ST_SIZE = 0x0, 0x8, 0x18, 0x20, 0x28, 0x30
 #   tick  idle frames seen; bit 0 picks the npad style read this frame
-#   btn   the last buttons of each style: [0] full key (npad 0), [1] handheld (npad 0x20)
+#   btn   the last buttons of each npad: [0] npad 0 (JoyDual or full key), [1] npad 0x20 (handheld); 0 when the
+#         npad has no style the mod reads
 #   dn    fresh reads with Down held; 0 once neither style shows Down
 #   ours  the item id the mod put on
 #   rec   0 none, 1 the mod asked for its suit, 2 its suit seen worn since (an empty slot after 2 means it came off)
@@ -185,7 +190,8 @@ ret
 
 
 def suit_slot():
-    """suit_slot(main_base, const u8* player index) -> &the suit slot's Item in the wear struct, or 0."""
+    """suit_slot(main_base, const u8* player index) -> &the suit slot's Item in the wear struct, or 0 (no record, or a
+    record whose wear words add up below 64 KiB: a null base, whichever of the two words it is)."""
     return f'''
 suit_slot:
 stp x29, x30, [sp, #-0x10]!
@@ -199,9 +205,12 @@ add x10, x9, x10
 blr x10
 cbz x0, suit_slot_end
 ldp x9, x10, [x0, #{REC_WEAR:#x}]
+add x9, x9, x10
+mov x0, #0
+cmp x9, #0x10, lsl #12
+b.lo suit_slot_end
+mov w10, #{WEAR_SUIT:#x}
 add x0, x9, x10
-mov w9, #{WEAR_SUIT:#x}
-add x0, x0, x9
 suit_slot_end:
 ldp x29, x30, [sp], #0x10
 ret
@@ -212,9 +221,10 @@ def wait_handler():
     """h_wait(player) for cWait update; returns 1 on the frame it sends an action (that vanilla frame is skipped, so
     nothing else requests an action over ours), else 0.
 
-    Idle path (every frame, the common case): three guard loads (not paused, this player is the local one), one
-    GetNpadStates call (full key and handheld on alternate frames, each style's last buttons kept), the Down counter,
-    then out. While the mod's suit is on, every CHECK_EVERY-th frame also reads the suit slot: an empty slot after the
+    Idle path (every frame, the common case): three guard loads (this player is the local one, not paused), then
+    for one npad (0 and 0x20 on alternate frames, each npad's last buttons kept) GetNpadStyleSet and the GetNpadStates
+    of the style that is set, as the game's own poller does; the Down counter, then out. A paused frame (the
+    vanilla early return) clears the Down counter, so a hold kept down through a menu starts over. While the mod's suit is on, every CHECK_EVERY-th frame also reads the suit slot: an empty slot after the
     suit was seen worn, or another item there, drops the claim, so a suit worn later from the pockets (a real item,
     which emptying the slot would delete) is never taken off.
 
@@ -225,8 +235,6 @@ def wait_handler():
     empty = [f'mov w10, #{EMPTY:#x}', 'cmp w9, w10']
     return f'''
 h_wait:
-ldr w9, [x0, #{PL_PAUSED:#x}]
-cbnz w9, wt_zero
 mov w9, #{PL_INDEX:#x}
 ldrb w10, [x0, x9]
 cmp w10, #8
@@ -236,6 +244,8 @@ b.hs wt_zero
 ldrb w9, [x11, x9]
 cmp w9, w10
 b.ne wt_zero
+ldr w9, [x0, #{PL_PAUSED:#x}]
+cbnz w9, wt_paused
 stp x29, x30, [sp, #-{FRAME:#x}]!
 mov x29, sp
 stp x19, x20, [sp, #0x10]
@@ -251,16 +261,30 @@ str x9, [x21, #{ST_TICK:#x}]
 and x22, x9, #1
 lsl w9, w22, #5
 str w9, [sp, #{F_NPAD_ID:#x}]
+add x0, sp, #{F_NPAD_ID:#x}
+{main_fn('x9', PLT_NPAD_STYLESET)}
+blr x9
+mov x9, #0
+cbnz x22, wt_style_hh
+tbnz w0, #{STYLE_JOYDUAL}, wt_style_jd
+tbz w0, #{STYLE_FULLKEY}, wt_btn
+{mov_imm('x10', PLT_NPAD_FULLKEY)}
+b wt_read
+wt_style_jd:
+{mov_imm('x10', PLT_NPAD_JOYDUAL)}
+b wt_read
+wt_style_hh:
+tbz w0, #{STYLE_HANDHELD}, wt_btn
+{mov_imm('x10', PLT_NPAD_HANDHELD)}
+wt_read:
 add x0, sp, #{F_NPAD:#x}
 str xzr, [x0, #{NPAD_BUTTONS}]
 mov w1, #1
 add x2, sp, #{F_NPAD_ID:#x}
-{mov_imm('x9', PLT_NPAD_FULLKEY)}
-mov x10, #0x30
-madd x9, x22, x10, x9
-add x9, x20, x9
+add x9, x20, x10
 blr x9
 ldr x9, [sp, #{F_NPAD + NPAD_BUTTONS:#x}]
+wt_btn:
 add x12, x21, #{ST_BTN:#x}
 str x9, [x12, x22, lsl #3]
 ldr x10, [x21, #{ST_DN:#x}]
@@ -377,6 +401,9 @@ ldp x21, x22, [sp, #0x20]
 ldp x19, x20, [sp, #0x10]
 ldp x29, x30, [sp], #{FRAME:#x}
 ret
+wt_paused:
+{addr('x9', M.a('st'))}
+str xzr, [x9, #{ST_DN:#x}]
 wt_zero:
 mov w0, #0
 ret
