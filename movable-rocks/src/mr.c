@@ -26,9 +26,10 @@ typedef long long s64;
 // A row's first u32 is its offset back to the bcsv header.
 #define FG_ROW_LEN        244
 #define IP_ROW_LEN        548
-#define FG_DIG_A          20          // u16: the item that becomes this object when planted (PltTreeOak0: PltOak0)
-#define FG_DIG_B          22          // u16: the item a shovel dig gives (PltTreeOak0: SeedOak; rocks: 0xfffe, none)
-#define FG_DIG_C          28          // u16: as FG_DIG_A
+// FgMainParam columns (names from CRCPedia's FgMainParam page; rocks have 0xfffe in all three):
+#define FG_DIG_A          20          // u16 BuryItem 0x6ac5a6df: the item that plants as this object (PltTreeOak0: PltOak0)
+#define FG_DIG_B          22          // u16 a BuryItem variant 0xd59ff85e (PltTreeOak0: SeedOak)
+#define FG_DIG_C          28          // u16 DigItem 0xf4678f13: the item a shovel dig gives (PltTreeOak0: PltOak0)
 #define FG_ID             44          // u16: this row's field item id
 #define TREE_REF_ITEM     2799        // PltOak4, a Kind_Tree item: its cached kind is the value to copy
 
@@ -67,6 +68,7 @@ EXPORT u32 _ZN2nn2fs8ReadFileENS0_10FileHandleElPvm(FileHandle h, s64 off, void 
 EXPORT void _ZN2nn2fs9CloseFileENS0_10FileHandleE(FileHandle h);
 
 static int cfg_enabled = 1, cfg_max_rocks = 6;
+static int cfg_kind_swap = 1;   // test switch, not in the shipped ini: 0 leaves the rock items' kind alone (no Plant)
 
 static int parse_int(const char *p, int def) {
     while (*p == ' ' || *p == '\t' || *p == '=') p++;
@@ -89,6 +91,7 @@ static void read_ini(void) {
                 while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
                 if (streq_n(p, "enabled", 7)) cfg_enabled = parse_int(p + 7, 1);
                 else if (streq_n(p, "max_rocks", 9)) cfg_max_rocks = parse_int(p + 9, 6);
+                else if (streq_n(p, "kind_swap", 9)) cfg_kind_swap = parse_int(p + 9, 1);
                 while (*p && *p != '\n') p++;
             }
         }
@@ -236,7 +239,22 @@ static int field_rock_count(void) {
 }
 
 static void set_plantable(int on) {
+    if (!cfg_kind_swap) return;
     for (int i = 0; i < NROCK; i++) g_kinds[g_rock_kind_idx[i]] = on ? g_tree_kind : g_rock_kind_own[i];
+}
+
+// Probe: the dig-up path (0x23c43c4 -> 0x22273f8, which reads DigItem through 0x114c4c0) runs only while bit 32 of a
+// per-index 64-bit flag word is set: index = the s16 at [[main+0x4ab6298]] (-1: off), words at [[main+0x4ac39f8]]
+// (index 0x100 and up read word 0). Otherwise the dug field object itself is handed on as the item.
+#define GOT_GATE_IDX      0x4ab6298
+#define GOT_GATE_BITS     0x4ac39f8
+static u64 gate_state(void) {
+    u64 pi = rd64(g_main + GOT_GATE_IDX), pb = rd64(g_main + GOT_GATE_BITS);
+    if (!pi || !pb) return 0xdead;
+    s64 idx = *(volatile short *)pi;
+    if (idx == -1) return 0xffff;
+    u64 w = pb + ((u64)idx < 0x100 ? 8ull * (u64)idx : 0);
+    return ((u64)(u16)idx << 16) | (*(volatile u32 *)(w + 4) & 1);
 }
 
 // ---- the per-frame hook ----
@@ -262,6 +280,7 @@ static NOINLINE void tick(void) {
             if (g_fails) log2("tables fine after failed checks: ", g_fails, "", 0);
             read_ini();
             log2("enabled ", (u64)cfg_enabled, " max_rocks ", (u64)cfg_max_rocks);
+            if (!cfg_kind_swap) dbg("[movable-rocks] test: kind_swap 0, rock items keep their kind");
             if (!cfg_enabled) { dbg("[movable-rocks] off by ini"); g_state = -1; }
             else { patch_rows(); g_state = 1; }
         }
@@ -273,6 +292,7 @@ static NOINLINE void tick(void) {
             if (on != g_plantable) set_plantable(on);
             g_plantable = on; g_rocks = n;
             log2("plantable ", (u64)on, " rocks ", (u64)(s64)n);
+            log2("dig gate (index << 16 | bit) ", gate_state(), "", 0);
         }
     }
     __atomic_store_n(&g_busy, 0, __ATOMIC_RELEASE);

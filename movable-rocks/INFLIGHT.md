@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 4:06 AM)
+# Movable rocks - in flight (Nov 30, 2026, 5:40 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -134,20 +134,42 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
 
 - Round 6 (4:59-5:12 AM): `rock field kind 0x2e now sapling field kind 0x1`; the shovel DUG the rock up (no clang,
   dirt, hole; count 7 -> 6), but no item. Count lines: `plantable 0 rocks 6`, `rocks 7`, then 6 after the dig (7 rocks
-  as found, not checked why). FG columns, from the names: +20/+28 = the item that becomes this object when planted
-  (PltTreeOak0: PltOak0, Kind_Tree), +22 = the item a dig gives (SeedOak, Kind_TreeSeedling). The mod had set +22 to
-  0xfffe. Fixed: +22 = the rock item too (subsdk8 md5 df9972bf63229dc792998932d1042f76).
+  as found, not checked why). Round 6 guessed +22 was the dig item and set it to the rock item too
+  (WRONG guess, see the CRCPedia names below; setting it is harmless).
 
-## Next (Nov 30 4:06 AM; the owner said "continue here", so this session keeps going)
-Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md (the lead also keeps it in acnh-mods/HANDOFF.md, "Ready prompt: movable rocks successor").
-1. Thor round 7: dig (item expected), plant with the test ini max_rocks = 7 (the island had 7), axe on a rock; `r7-*`. Round 3 steps for reference:
-   - record the state (mods, cap, packs, env file, save md5s); push mods/movable-rocks/ (exefs/subsdk8,
-     romfs/movable-rocks.ini, mod.json order 5, enabled) and DM_DBG=1 in files/env-01006F8002326000.txt;
-   - Play, wait for pack.tsv; quote `[movable-rocks]` lines; dig a rock, plant the item, shots;
-   - restore: remove the mod, the env file and this round's packs; restore the save; check md5s; force-stop Peanuts
-     and sleep the Thor (thor.py restore fails: FocusedDisplayId None); unlock.
-2. If the dig gives no item or planting places nothing: check what ItemParam's GardenEditStone rows link to (the planted
-   field object) and patch that too; logs first.
+- Round 7 (5:15-5:31 AM, subsdk8 with +22 set): dug again (count 7 -> 6), still no item, pockets unchanged.
+  The worker's Atmosphere-layout install was ignored by Peanuts; the mods/movable-rocks/{exefs,romfs,mod.json}
+  layout works. Restored to save-backup-0415 (r7-restored.md5); a `01006F8002326000-mod-ee5d2635406d-work` folder
+  may be left in /sdcard/Switch/games/Animal Crossing New Horizons/ (remove it on the next restore if it is this mod's).
+- FG column names (CRCPedia FgMainParam page): +20 BuryItem 0x6ac5a6df, +22 and +24 BuryItem variants
+  (0xd59ff85e, 0xe8ffd1ee), +28 **DigItem 0xf4678f13** (already the rock item since round 5), +26 ChangeFg, +32 next
+  variant, +34 GrowupFg, +12 Kind hash, +176 flags 0x623dc307 (rocks 0x0002, sapling 0x0081), +178 0xa4b2d66d
+  (rocks 0, sapling 6). Only 0x1139cf0 (plant lookup: item -> FG through BuryItem) and 0x113c9b0 read DigItem.
+- Dig-up give path (static, 5:35 AM): 0x23c43c4 (skips if [x20+0x40]==3) -> gate bit -> 0x22273f8(out, fg id)
+  (0x15e4c7c gate + 0x1150394; 0x113feb0 special ids; 0x114c4c0 reads DigItem; item table checks) -> 0x2227084
+  gives (-> 0x15e49e4 -> 0x267e56c -> 0x1a09000, an item-kind transform indexed by the item kind cache and the kind
+  table [0x522a778]). Gate off -> 0x2226c70 generic give with the FG id itself. Gate: idx = s16 [[main+0x4ab6298]]
+  (-1 off), bit = u32 [[main+0x4ac39f8] + idx*8 + 4] & 1.
+- Hypotheses for "no item": (A) the rock items' kind swapped to Kind_Tree breaks the transform or give; (B) the gate
+  bit is 0, so the FG id itself is given (nothing); (C) another branch. Round 8 build (5:39 AM, subsdk8 md5
+  6e4b4f2825f81a66ebaff1223dcc4cde, zip c6f5c73440bcd210ded29fd56f991513): ini `kind_swap = 0` skips the item kind
+  swap (logs `test: kind_swap 0`), and every plantable/rocks line is followed by `dig gate (index << 16 | bit) ..`.
+  Fallback if neither: the module grants the rock item itself on a detected rock removal (needs the pocket address).
+
+## Next (Nov 30 5:40 AM; this session retired at its context limit, a successor carries on)
+Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md.
+Thor lock released 5:40 AM; the Thor was restored and asleep after round 7.
+1. Thor round 8 (sonnet worker, under the lock): install out/subsdk8 (md5 6e4b4f28...; rebuild with `py tools/build.py`
+   if out/ is gone) as mods/movable-rocks/{exefs/subsdk8, romfs/movable-rocks.ini, mod.json order 5 enabled}, ini
+   `enabled = 1`, `max_rocks = 7`, `kind_swap = 0`, DM_DBG=1 in files/env-01006F8002326000.txt. Record the state first
+   (mods, cap, packs, env file, save md5s; state/round7-before.txt is the last record). Play, wait for pack.tsv, quote
+   all `[movable-rocks]` lines (with `dig gate`), dig one rock face-on with the shovel, check pockets and ground for a
+   rock item (shots r8-*). Restore exactly: save-backup-0415, remove the mod, the env file, the new pack and its -work
+   folder; force-stop Peanuts, sleep the Thor (thor.py restore fails: FocusedDisplayId None); unlock.
+2. Act on it: item arrives -> the kind swap is the cause; swap item kinds only while planting (or find another way to
+   make the item plantable). Gate bit 0 -> find what sets the gate index and bit. Neither -> trace 0x23c43c4 further or
+   the fallback above. Then test planting (BuryItem +20 path, cap refusal at max_rocks), an axe on a rock, and a day
+   change (growth: +32/+34).
 3. A 60 fps test (xmod copy for that test only, memory note thor-60fps-hand-patch), and a QoL-off test.
 4. README "Tested" section, final commit by path, report to the lead. No push or PR unless asked.
 5. When finished (tested, ini, README, committed): send the lead one line with the final install zip's path and md5,
