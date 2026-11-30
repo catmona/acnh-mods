@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 11:09 AM)
+# Movable rocks - in flight (Nov 30, 2026, 11:44 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -208,8 +208,22 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
 - outfit-swap (2) (local_516bebad) will chain the same GetNpadStates slot main+0x4ae1260 from subsdk7; agreed at
   10:12 AM (save-old-then-store, never restore, call the old one first). Call rate not measured (under about 32/s).
 
+- Round 9 (lock 11:24-about 11:45 AM): save found = 0226 baseline; owner was already the app (10182:1078, nothing to fix).
+  Fast loop: pushed padded subsdk8 + ini, rm key; neither opening Peanuts nor the tile built; Mods & Cheats > Mods >
+  "Rebuild with mods" did (11:30:47), key back 11:33, "ready (after 3 min 36 s)" vs 5 min 20 s; main, subsdk6, subsdk8
+  rewritten (first padded build + new variant id 01006F8002326000-mod-24fe06e51676, subsdk7 reused: outfit-swap is
+  installed too); old pack ee5d2635406d still on the Thor. The 1.7 min case is unproven. The worker once started the
+  game before the key was back (force-stopped after 20 s, save restored). Log as round 8b (tables patched, rocks 7, gate
+  index 1 bit 0). Fruit test NOT run: the apple tree south-east of the house (by resident services) would not shake;
+  the player got behind the foliage; approach from the south facing up with no tool, put the net away first. Restored to
+  0226 (r9-restored.md5 = 0226 list, mode rw-rw----, owner 10182:1078), env removed, mod kept, asleep, unlocked.
+  Lead (11:20 AM): rounds alternate with outfit-swap, one each; release the lock right after a round; the lead says when
+  it is my turn. Lead told the round 9 result.
+
 ## Next (Nov 30 10:45 AM)
-1. Round 9 result. Item with fruit -> the vanilla fruit rule already gives the owner's final behaviour; add a test-only
+1. Round 10 when the lead says it is my turn (no build: subsdk8 unchanged, just Play; if the variant is not ready use
+   "Rebuild with mods"): shake a tree, pick up and eat the fruit, dig a rock, pockets, plant. Restore to 0226.
+   Item with fruit -> the vanilla fruit rule already gives the owner's final behaviour; add a test-only
    ini switch that fakes the fruit state (find the player's fruit-power counter) so tests need no fruit; then planting
    (BuryItem +20 path, kind swap 1, cap refusal at max_rocks), an axe on a rock, a day change (growth +32/+34).
    No item even with fruit -> find what fills the player's dig state +0x38 (player+0x1918, read by 0x23c43c4 through
