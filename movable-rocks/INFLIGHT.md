@@ -89,7 +89,7 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   acnh-memory-fix-peanuts; cap Game owned, global 0; pack mod-aad0d663a37f; launcher.xml copy in acnh-mods-test/state/.
   No vanilla bcsv on the Thor (the game is one .nup; packs hold only Pack/StaticParam.pack).
 - DM_DBG without the UI: Peanuts reads files/env-01006F8002326000.txt at every start (GameActivity.java:1019).
-- Round 2 (from 2:50 AM): worker installs the build with the rock count, boots at Game owned, digs and plants.
+- Round 2 (from 2:40 AM): worker installs the build with the rock count, boots at Game owned, digs and plants.
 
 ## Next
 1. Device result from the spike round.
