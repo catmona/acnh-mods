@@ -22,6 +22,9 @@ save (to the baseline the lead names; until then what was found) and the env fil
 order stay as found. Still lock every round. build.py pads subsdk8 to a fixed layout (text 0x4000, ro 0x4000, data
 0x1000 + bss 0x3000; 37120 bytes) so main is not rewritten when only subsdk8 changes; it stops if the module outgrows
 it. Time the first fast round against the old 5 min 20 s and tell the lead.
+Correction (Peanuts speed session via the lead): main's key also holds the branches from subsdk8 into main, so a new
+main call target means a main rewrite (about 3.5 min). movable-rocks calls main only through pointers (the GOT slot,
+vtable methods), no direct branches, so it should stay at 1.7 min; keep it that way (no fixed-address calls into main).
 
 ## Overnight rules from the lead (2:08 AM, owner asleep until morning)
 - Keep this note current after every step and commit it with that step (copy at movable-rocks/INFLIGHT.md on the branch).
