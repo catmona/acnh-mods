@@ -52,6 +52,14 @@ Told outfit-swap that movable-rocks wraps GOT slot main+0x4ae1260 (hid GetNpadSt
   Verify the base at init by reading a rodata string at a known main offset before any write.
 - Field rocks: counting needs the field item array. A research agent was asked for a main-relative pointer chain and
   NHSE 3.0 offsets (result below). Static route if that fails: the target query 0x21f6fe0 called from the classifier.
+- Field items, research result (2:35 AM). NHSE MainSaveOffsets30.cs (github kwsch/NHSE): GSaveLandStart 0x110,
+  GSaveMainFieldStart = +0x22f3f0, FieldItem at its +0, FieldItemAcreWidth 9, so layer0 sits at file 0x22F500.
+  Each layer is 0x6C000 bytes = 288x192 tiles (9x6 acres of 32x32) x 8 bytes, with 2 layers. Item.cs: 8 bytes,
+  u16 id at +0, u8 SystemParam +2, u8 AdditionalParam +3, u32 FreeParam +4. Tile order not checked.
+  The file-to-RAM delta is unproven. No main-relative chain to the save or field was found: GBAtemp cheats returned 403,
+  and CheatSlips was not checked. ACNHOrders (3.0.0, heap absolute) has FieldItemStart = VillagerAddress - 0x10 + 0x22f3f0.
+  So the module needs its own path: static RE from the classifier's target query 0x21f6fe0 (calls 0x15f36e0) or from
+  the daily rock spawner's own rock count, or find the save base pointer that save load writes.
 - Shovel: classifier 0x21f5830 (dig type into [player+0x6f4]); QoL hooks main+0x23bfe84, 0x23bc518, 0x23c1fa0.
 
 ## Toolchain (works)
