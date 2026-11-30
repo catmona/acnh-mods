@@ -123,7 +123,7 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   kind 0xba`, `plantable 1 rocks -1`, then `plantable 1 rocks 5` (the count works). Dig: no rock item, but the worker
   could not tell whether its shovel hit the rock (two holes beside it). Pad input that works: `su sendevent` on
   /dev/input/event9 (A=304, X=307, D-pad ABS 16/17, left stick ABS 0/1); thor.py pad looks for "Odin Controller".
-- Why the dig fields alone are not enough (static, 5:10 AM): field objects have a kind cache like items. The count is
+- Why the dig fields alone are not enough (static, 4:58 AM): field objects have a kind cache like items. The count is
   at main+0x50503b8 (u32) and the u16* at main+0x50503c0, by row index (0x113db50), and the shovel's target query
   0x127d05c branches on that kind. The rock kind means "hit". The new build gives the 5 rock rows the kind of PltTreeOak0
   (0xea65: dig 0x1420, chop 0xfffe, so it digs without fruit and can't be chopped) and logs `rock field kind .. now
