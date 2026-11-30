@@ -356,6 +356,17 @@ README that a carried rock vanishes at the day change.
   "Equip". restore0226.sh stopped after the first folder (su -c quoting); the worker restored .work by hand; I
   checked: 22 ACNH md5s equal the backup, the only other files are another title's saves from Nov 24. Script fixed.
   Round 11b brief: lead notes folder movable-rocks-r11b-brief.md.
+- Round 11b (lock 3:05-3:17 PM): thread gate PASS (`hook thread 0x77e4d4a110 init thread 0x77e4d4a110`). No-fruit
+  hit vanilla (bounce, a stone pops out). Fruit hit broke the rock and the mod saw it ("fruit power dropped ... credits
+  0x1", "rock tile gone 0x682a id 0xeb16", rocks 6 -> 5) but the add failed: "pockets full or add refused: rock lost,
+  item 0x478 tile 0x682a" with 10 free slots. Cost: slice avg 33-42 us, max 109-416 us; pass avg 328-364 us, max
+  422-739 us; sweep at load 121-145 us. I checked the restore: 22 md5s equal, no ACNH strays, env file gone.
+- Why (static): 0x25738b0 -> 0x2573a50 first walks the players matching 0x2407c6c(mode 2), which is the in-play bit
+  mask [mgr+0x431fc0], and returns false if the target is one of them: it is the add for players not in play. Fix:
+  give_rock calls the core 0x26faa50(pockets base, item, &page, &slot, NULL) itself, inside the pocket gate (lock,
+  notice {p0, p1, 0x17c}, unlock if locked), the same order 0x2573a50 uses; the gate code is shared with clear_stale.
+  Not done (0x2573a50 does them after a good add): 0x2549bf0 catalog mark, 0x2573de0 per-slot byte 0xff, 0x2574420.
+  Build md5 02990d8e (inst11c). Round 11c: the fruit break + pockets + plant again.
 
 ## Next (Nov 30 10:45 AM)
 1. Round 10 when the lead says it is my turn (no build: subsdk8 unchanged, just Play; if the variant is not ready use

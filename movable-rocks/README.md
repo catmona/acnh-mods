@@ -46,7 +46,7 @@ game's data (the GardenEditStone items, one per rock kind), and the field object
 - **Pick-up:** about twice a second it lists the rocks on the main island, reading the field item layer through the
   same objects the game's own tile read uses. When a rock is gone from the list and the local player's fruit power
   went down by one within about 3 seconds, the rock was broken with fruit: the mod gives that player the rock's item
-  through the game's own pocket add, stamped with the day. A rock gone with no fruit used gives nothing. If the
+  with the pockets' own add, inside the same lock and change notice the game uses, stamped with the day. A rock gone with no fruit used gives nothing. If the
   pockets are full, the rock is lost, as in the game.
 - **Planting:** the game decides whether an item can be planted from its kind. The mod gives the five rock items the
   tree kind, copied at run time from a tree item (Kind_Tree), so planting one places its rock.
@@ -56,6 +56,16 @@ game's data (the GardenEditStone items, one per rock kind), and the field object
   day are removed from every player's pockets and home storage, with the game's own lock and change notice. Rock
   items with no stamp (from anywhere else) are left alone.
 - **Threads:** pockets are changed only on the game's main thread (the one that started the module).
+- **Logs:** only events (start, a rock given, the limit reached or freed, a day-change removal, turning off).
+  `debug = 1` in the ini adds a line per change seen and the cost once a minute.
+
+## Cost
+
+Measured on an AYN Thor (Peanuts Native, the island loaded, `debug = 1`, three one-minute blocks): the controller
+read runs about once a frame, and the mod does work on every second call. That work averages 32 to 41 microseconds,
+at most 0.4 ms, about 0.1 % of a 30 fps frame on average. A whole pass over the island's tiles costs about 0.35 ms (at
+most 0.7 ms) but is split over 8 calls. On the other calls the mod only counts and returns. The pockets and storage
+sweep at an island load took 8 to 15 microseconds.
 
 With `DM_DBG=1` on Peanuts, the mod's log lines (all starting `[movable-rocks]`) show in the game log.
 

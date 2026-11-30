@@ -52,7 +52,10 @@ typedef signed char s8;
 #define LAYER_HOLDER      0x28
 #define STORE_ITEMS       8
 // Players (0x25738b0, 0x2573a50, 0x24830c0, 0x2235d54, 0x221de88, 0x221e380)
-#define F_POCKET_ADD      0x25738b0   // bool (const PlayerId*, const Item*, 1, NULL): the add the game's own gives use
+// The PlayerId add 0x25738b0 -> 0x2573a50 refuses every player in play (its filter 0x2407c6c mode 2 is the in-play
+// bit mask [mgr+0x431fc0]), so it can't give to the player who broke the rock (round 11b). Its core is used instead:
+#define F_POCKET_PUT      0x26faa50   // bool (pockets base, const Item*, u8 *page out, u32 *slot out, NULL): the pockets'
+                                      // own add (stacks, keeps to the unlocked slots); 0x2573a50 calls it inside the gate
 #define F_PLAYER_DATA     0x24830c0   // void *(player manager, const PlayerId*, 1): a player's data, 0 if none
 #define G_PLAYER_MGR      0x54021a0   // u64: the player manager (GOT 0x4ab4f78)
 #define G_SAVE_ROOT       0x5474040   // u64: save root; [root+0x20] = the default item holder (0x2573a50)
@@ -382,38 +385,59 @@ static int game_day(void) {
 
 // ======== giving and removing ========
 typedef struct { u16 id; u8 sys, add; u32 free; } Item;
-typedef u32 (*pocket_add_fn)(const u8 *pid, const Item *it, u32 one, void *none);
+// A region's gate, checked before any write: the game's write pattern is lock, change notice, write, unlock if locked.
+typedef struct { u64 lk, ul, nt, f_lk, f_ul, f_nt; } Gate;
+static int gate_of(u64 h, int gate_off, Gate *g) {
+    u64 gate = rd64(h + gate_off);
+    g->lk = gate ? rd64(gate + GATE_LOCK) : 0;
+    g->ul = gate ? rd64(gate + GATE_UNLOCK) : 0;
+    g->nt = gate ? rd64(gate + GATE_NOTICE) : 0;
+    g->f_lk = vmethod(g->lk, 0); g->f_ul = vmethod(g->ul, 0); g->f_nt = vmethod(g->nt, 4);
+    if (g->f_lk && g->f_ul && g->f_nt) return 1;
+    log2("item gate not as expected: no write, gate ", gate, "", 0);
+    return 0;
+}
+static int gate_open(const Gate *g, u64 h, int reg, u64 size) {
+    int locked = (int)(((vfn0)g->f_lk)(g->lk) & 1);
+    u64 region[3] = { rd64(h + reg), rd64(h + reg + 8), size };
+    ((vfn1p)g->f_nt)(g->nt, region);
+    return locked;
+}
+static void gate_close(const Gate *g, int locked) { if (locked) ((vfn0)g->f_ul)(g->ul); }
+
+typedef u32 (*pocket_put_fn)(u64 pockets, const Item *it, u8 *page, u32 *slot, void *none);
 static int give_rock(int idx, u16 item, int day) {
-    u8 pid[8] = { (u8)idx };
+    u64 h = holder_of(idx);
+    u64 p0 = h ? rd64(h + H_POCKETS) : 0;
+    Gate g;
+    if (!p0 || !gate_of(h, H_POCKETS_GATE, &g)) return 0;
     Item it = { item, 0, 0, day >= 0 ? ((u32)STAMP_TAG << 16) | (u32)day : 0 };
-    return (int)(((pocket_add_fn)(g_main + F_POCKET_ADD))(pid, &it, 1, 0) & 1);
+    u8 page = 0xff; u32 slot = 0xffffffff;
+    int locked = gate_open(&g, h, H_POCKETS, POCKETS_SIZE);
+    int ok = (int)(((pocket_put_fn)(g_main + F_POCKET_PUT))(p0 + rd64(h + H_POCKETS + 8), &it, &page, &slot, 0) & 1);
+    gate_close(&g, locked);
+    return ok;
 }
 static int stale(const Item *it, int today) {
     return is_rock_item(it->id) && (it->free >> 16) == STAMP_TAG && (int)(it->free & 0xffff) != today;
 }
-// Clears the stale stamped rock items among n slots at the region's base + first, with the game's own write pattern
-// for that region (lock, change notice, write, unlock if locked). Only reads unless one is there. Returns how many.
+// Clears the stale stamped rock items among n slots at the region's base + first, inside the region's gate.
+// Only reads unless one is there. Returns how many.
 static int clear_stale(u64 h, int reg, int gate_off, u64 size, u64 first, u32 n, int today) {
     u64 p0 = rd64(h + reg), p1 = rd64(h + reg + 8);
     if (!p0) return 0;
     u64 slots = p0 + p1 + first;
     int found = 0;
     for (u32 i = 0; i < n; i++) found += stale((Item *)(slots + 8ull * i), today);
-    if (!found) return 0;
-    u64 gate = rd64(h + gate_off);
-    u64 lk = gate ? rd64(gate + GATE_LOCK) : 0, ul = gate ? rd64(gate + GATE_UNLOCK) : 0;
-    u64 nt = gate ? rd64(gate + GATE_NOTICE) : 0;
-    u64 f_lk = vmethod(lk, 0), f_ul = vmethod(ul, 0), f_nt = vmethod(nt, 4);
-    if (!f_lk || !f_ul || !f_nt) { log2("item gate not as expected: no removal, gate ", gate, "", 0); return 0; }
-    int locked = (int)(((vfn0)f_lk)(lk) & 1);
-    u64 region[3] = { p0, p1, size };
-    ((vfn1p)f_nt)(nt, region);
+    Gate g;
+    if (!found || !gate_of(h, gate_off, &g)) return 0;
+    int locked = gate_open(&g, h, reg, size);
     int done = 0;
     for (u32 i = 0; i < n; i++) {
         Item *it = (Item *)(slots + 8ull * i);
         if (stale(it, today)) { it->id = ITEM_EMPTY; it->sys = 0; it->add = 0; it->free = 0; done++; }
     }
-    if (locked) ((vfn0)f_ul)(ul);
+    gate_close(&g, locked);
     return done;
 }
 static int sweep_pockets(u64 h, int today) {
