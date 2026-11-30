@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 11:55 AM)
+# Movable rocks - in flight (Nov 30, 2026, 2:10 PM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -261,6 +261,18 @@ ids) from pockets and home storage (likely also dropped on the ground). That end
 a rock dug and not replanted the same day is gone by morning, replaced by the refill. Check first whether vanilla ever
 gives these items any other way (shop, recipe, gift); if it does, remove only as many as the refill adds. Say in the
 README that a carried rock vanishes at the day change.
+
+## Successor session (Nov 30, 2:00 PM on)
+- B2 and B7 fixed (0a042ff): max_rocks 0 (new default, ini and README) = the most rocks seen on the island since boot,
+  at least 6; an explicit max_rocks still wins. Logs `most rocks seen ..` and `cap ..` with each plantable line. The ini
+  buffer is lower-cased before parsing; yes/no accepted. Build: out/subsdk8 md5 2518a0e740a99335cbdabf2009c18f11 (copy
+  in acnh-mods-test/inst10 with the new ini), zip d584db898f1e79a850c8cfea2bf39d97.
+- Round 10 brief: lead notes folder movable-rocks-r10-brief.md (fast-loop install of inst10, time the rebuild, fruit,
+  dig, pockets, one plant try, restore to 0226). Lock waited on from 2:03 PM (held by te-thor98 for handheld-lead-98).
+- Two sonnet workers on static research meanwhile: fruit-power state + the fruit rock break + pointer hook slots (B1),
+  and vanilla sources of the rock items + pockets/storage + a day-change signal (overnight removal). Plans go to the lead
+  before any build.
+- movable-rocks-2 (local_c938fc34) still open; its cwd is this worktree, so not archived yet (archive cleans the worktree).
 
 ## Next (Nov 30 10:45 AM)
 1. Round 10 when the lead says it is my turn (no build: subsdk8 unchanged, just Play; if the variant is not ready use
