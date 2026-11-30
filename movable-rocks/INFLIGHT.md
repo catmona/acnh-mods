@@ -119,10 +119,22 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   fresh backup save-backup-0415. Worker notes: tapping the ACNH tile launches the game (long-press opens details);
   thor.py pad found no Odin Controller, so the dig needs another input route (see the thor skill).
 
+- Round 5 (4:40-4:55 AM): tables fine at once: `enabled 1 max_rocks 6`, `rock rows patched; tree kind 0x4c rock item
+  kind 0xba`, `plantable 1 rocks -1`, then `plantable 1 rocks 5` (the count works). Dig: no rock item, but the worker
+  could not tell whether its shovel hit the rock (two holes beside it). Pad input that works: `su sendevent` on
+  /dev/input/event9 (A=304, X=307, D-pad ABS 16/17, left stick ABS 0/1); thor.py pad looks for "Odin Controller".
+- Why the dig fields alone are not enough (static, 5:10 AM): field objects have a kind cache like items. The count is
+  at main+0x50503b8 (u32) and the u16* at main+0x50503c0, by row index (0x113db50), and the shovel's target query
+  0x127d05c branches on that kind. The rock kind means "hit". The new build gives the 5 rock rows the kind of PltTreeOak0
+  (0xea65: dig 0x1420, chop 0xfffe, so it digs without fruit and can't be chopped) and logs `rock field kind .. now
+  sapling field kind ..`. ItemParam has no column naming the field object an item plants, so planting probably finds
+  it through the dig fields (patched). Risks to check: an axe on a rock, and the daily growth step (FG +32/+34 are the
+  next stage for saplings; rocks have +32 = another rock id, +34 0xfffe).
+  If growth turns rocks into other things, switch the kind only while a shovel is out (the held tool is not found yet).
+
 ## Next (Nov 30 4:06 AM; the owner said "continue here", so this session keeps going)
 Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md (the lead also keeps it in acnh-mods/HANDOFF.md, "Ready prompt: movable rocks successor").
-1. Thor round 5 (same steps, shots `r5-*`, save backup save-backup-0415): expect `plantable .. rocks ..`, then dig
-   and plant. Pad input: find what works in Peanuts (thor.py pad saw no Odin Controller). Round 3 steps for reference:
+1. Thor round 6 (sapling field kind build): dig a rock face-on, plant the item, try an axe on a rock; shots `r6-*`. Round 3 steps for reference:
    - record the state (mods, cap, packs, env file, save md5s); push mods/movable-rocks/ (exefs/subsdk8,
      romfs/movable-rocks.ini, mod.json order 5, enabled) and DM_DBG=1 in files/env-01006F8002326000.txt;
    - Play, wait for pack.tsv; quote `[movable-rocks]` lines; dig a rock, plant the item, shots;

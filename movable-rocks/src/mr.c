@@ -123,6 +123,14 @@ static u16 *g_kinds; static u32 g_nkinds;
 static int g_rock_kind_idx[NROCK];
 static u16 g_rock_kind_own[NROCK], g_tree_kind;
 
+// Field object kinds: like items, the game caches each FgMainParam row's kind (by row index) and decides what a tool
+// does to a field object from it (0x113db50 reads it; the shovel's target query 0x127d05c branches on it). A rock's
+// kind says "hit it". Rocks get the kind of an oak sapling (PltTreeOak0, 0xea65): saplings dig up with a shovel
+// without fruit and can't be chopped. The globals hold the cache's count and the pointer to its heap array.
+#define G_FGKIND_N        0x50503b8   // u32 count
+#define G_FGKIND          0x50503c0   // u16 *kinds
+#define SAPLING_FG        0xea65
+static u16 *g_fgkinds; static int g_rock_fgk_idx[NROCK]; static u16 g_rock_fgk_own[NROCK], g_sapling_fgk;
 static u8 *g_fgrow[NROCK];
 static u64 g_why;   // the value behind the last failed check, for the log
 #define FAIL(code, v) do { g_why = (u64)(v); return -(code); } while (0)
@@ -133,6 +141,11 @@ static int setup_tables(void) {
     if (!fg || !ip || !kc) return 0;
     u32 nk = *(volatile u32 *)kc; u16 *kinds = (u16 *)rd64(kc + 8);
     if (!nk || !kinds || !*(volatile u32 *)(fg + 0x1d8) || !*(volatile u32 *)(ip + 0x1d8)) return 0;
+    u32 nfk = *(volatile u32 *)(g_main + G_FGKIND_N); u16 *fk = (u16 *)rd64(g_main + G_FGKIND);
+    if (!nfk || !fk) return 0;
+    u8 *sap = row_of(fg, SAPLING_FG);
+    if (!sap || row_len(sap) != FG_ROW_LEN || *(u16 *)(sap + FG_ID) != SAPLING_FG) FAIL(11, sap ? row_len(sap) : 0);
+    int si = row_index(sap); if (si < 0 || (u32)si >= nfk) FAIL(12, ((u64)(u32)si << 32) | nfk);
     u8 *tree = row_of(ip, TREE_REF_ITEM);
     if (!tree) FAIL(1, *(volatile u32 *)(ip + 0x1d8));
     if (row_len(tree) != IP_ROW_LEN) FAIL(2, row_len(tree));
@@ -143,6 +156,8 @@ static int setup_tables(void) {
         if (row_len(f) != FG_ROW_LEN) FAIL(5, ((u64)i << 32) | row_len(f));
         if (*(u16 *)(f + FG_ID) != ROCK_FG[i]) FAIL(6, ((u64)i << 32) | *(u16 *)(f + FG_ID));
         g_fgrow[i] = f;
+        int fi = row_index(f); if (fi < 0 || (u32)fi >= nfk) FAIL(13, ((u64)(u32)fi << 32) | nfk);
+        g_rock_fgk_idx[i] = fi; g_rock_fgk_own[i] = fk[fi];
         u8 *it = row_of(ip, ROCK_ITEM[i]);
         if (!it) FAIL(7, i);
         if (row_len(it) != IP_ROW_LEN) FAIL(8, ((u64)i << 32) | row_len(it));
@@ -151,6 +166,7 @@ static int setup_tables(void) {
         g_rock_kind_idx[i] = k; g_rock_kind_own[i] = kinds[k];
     }
     g_kinds = kinds; g_nkinds = nk; g_tree_kind = kinds[ti];
+    g_fgkinds = fk; g_sapling_fgk = fk[si];
     return 1;
 }
 static void patch_rows(void) {
@@ -158,8 +174,10 @@ static void patch_rows(void) {
         *(u16 *)(g_fgrow[i] + FG_DIG_A) = ROCK_ITEM[i];
         *(u16 *)(g_fgrow[i] + FG_DIG_B) = 0xfffe;
         *(u16 *)(g_fgrow[i] + FG_DIG_C) = ROCK_ITEM[i];
+        g_fgkinds[g_rock_fgk_idx[i]] = g_sapling_fgk;
     }
     log2("rock rows patched; tree kind ", g_tree_kind, " rock item kind ", g_rock_kind_own[0]);
+    log2("rock field kind ", g_rock_fgk_own[0], " now sapling field kind ", g_sapling_fgk);
 }
 
 // ---- rocks on the island ----
