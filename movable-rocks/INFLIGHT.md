@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 10:45 AM)
+# Movable rocks - in flight (Nov 30, 2026, 11:09 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -191,6 +191,10 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
 - OWNER (10:40 AM): in the final version a rock may be picked up only after eating fruit, like trees; for testing it
   may work without fruit. Hypothesis now: the game's dig-up gives the item only with fruit power (sapling kind without
   fruit = dug and destroyed, which is what rounds 6-8c saw). Round 9 tests: eat a fruit, then dig.
+- Lead is now "ACNH mods lead (2)" local_ca703ad6-32f1-4cd3-a71f-a95c729c8769 (the old lead retired); status sent.
+  Baseline save for every restore: acnh-mods-test/save-backup-0226 (owner's choice). Round 9's worker (background,
+  this session) waits for the Thor lock held by acnh-layout (--wait is in minutes), then runs round 9 below and
+  restores to 0226 (pushing files in place, keeping the app's owner).
 - Round 9 (started 10:44 AM): fast loop with the padded build (inst9/subsdk8 a8a92595..., ini kind_swap 1, max_rocks 7),
   timed; fix the save folders' owner; eat a fruit, dig, try to plant if an item arrives.
 - Gate meaning (static, 10:35 AM): bit 32 is the most tested bit of that flag set (492 sites; then bit 1 336, bit 3 242),
