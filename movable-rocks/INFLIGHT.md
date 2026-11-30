@@ -417,3 +417,7 @@ README that a carried rock vanishes at the day change.
 - HANDOFF to movable-rocks-6 (context full). Lead 3 has the Route 1 plan (sent about 3:40 PM) but has NOT OKed it;
   the own-island check is not researched yet. Next: research it, send lead 3 the plan addendum, wait for the OK,
   then build Route 1 and run R11c/R12/R13 + the mystery island check.
+- Lead 3 OKed Route 1 (about 3:50 PM) with 6 conditions: own island + alone + fruit > 0; swap only the dig fields
+  (list the other readers first); shovel-only tool gate (axe stays vanilla); restore at fruit 0 / leave / join /
+  before save; R11c logs the converted item, ship only on exactly one item + hole + count -1; day stamp under the live
+  gate, one write, match the tree flow on full pockets. Verbatim: notes folder movable-rocks-lead3-ok-route1.md.
