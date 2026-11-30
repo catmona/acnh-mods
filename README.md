@@ -21,3 +21,7 @@ Other people's mods, ported to run on Peanuts Native:
   download. Page: [catmona.github.io/acnh-jubbsticks-peanuts](https://catmona.github.io/acnh-jubbsticks-peanuts/)
 - [ACNH RSTB Fixer](https://github.com/catmona/acnh-rstb-fixer): builds one ResourceSizeTable for a whole set of mods.
   Page: [catmona.github.io/acnh-rstb-fixer](https://catmona.github.io/acnh-rstb-fixer/)
+
+## License
+
+GPL-2.0. See [LICENSE](LICENSE).
