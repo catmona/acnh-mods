@@ -35,7 +35,7 @@ def build_elf():
             objs.append(o)
     elf = os.path.join(OUT, 'movable-rocks.elf')
     run(ZIG + ['ld.lld', '-shared', '-init', 'mr_init', '--hash-style=sysv', '-z', 'norelro',
-               '-z', 'max-page-size=0x1000', '--no-undefined-version', '-Bsymbolic', '--build-id=sha1',
+               '-z', 'max-page-size=0x4000', '--no-undefined-version', '-Bsymbolic', '--build-id=sha1',
                '-T', os.path.join(SRC, 'link.ld'), '-o', elf] + objs)
     return elf
 
@@ -48,7 +48,7 @@ def elf_to_nso(elf_path):
     raw = open(elf_path, 'rb').read()
     segs = []
     for s in loads:
-        assert s['p_vaddr'] % 0x1000 == 0, hex(s['p_vaddr'])
+        assert s['p_vaddr'] % 0x4000 == 0, hex(s['p_vaddr'])
         segs.append((s['p_vaddr'], raw[s['p_offset']:s['p_offset'] + s['p_filesz']], s['p_memsz']))
     (t_addr, t, _), (r_addr, r, _), (d_addr, d, d_mem) = segs
     assert t_addr == 0 and t_addr + len(t) <= r_addr and r_addr + len(r) <= d_addr

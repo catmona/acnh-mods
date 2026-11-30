@@ -92,7 +92,13 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
 - x18 (lead, from outfit-swap ddb1832): Peanuts rewrites a module's x18 saves and restores (Android reserves x18).
   build.py now compiles with -ffixed-x18; the module's text has 0 x18 uses (capstone scan). Check the Peanuts build
   log for rewritten instructions in subsdk8 on the next round.
-- Round 2 (from 2:40 AM): worker installs the build with the rock count, boots at Game owned, digs and plants.
+- Round 2 (3:00-3:15 AM): pack built (5.5 min; rewrite_subsdk8.log: 6 svc sites, no x18 rewrites), then
+  CRASH at load: write to subsdk8+0x20f0 (the GOT) on an r-x page, before any log line. Cause: Peanuts maps modules
+  in 16 KB pages and seals [0, round16K(text_end)) r-x (loader.c:21, 1045); with 4 KB alignment ro (0x1000) and data
+  (0x2000) sat inside it. Fix: link.ld aligns ro and data to 0x4000 (ro 0x4000, data 0x8000, relocs 0x80f0-0x8128).
+  Device restored; the save changed at 2:54 AM (another test), current backup C:/Users/goldy/acnh-mods-test/save-backup-0301/.
+  Packs as found at 3:01: 010055D009F78000, 01006BB00C6F0000, 01006F8002326000, mod-9fa00766e193, mod-aad0d663a37f, peanuts.
+- Round 3: the 16 KB build, same test.
 
 ## Next
 1. Device result from the spike round.
