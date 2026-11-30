@@ -57,7 +57,12 @@ code. Every site avoids the words Peanuts rewrites and the ones QoL Enhancements
 
 ## Tested
 
-Release 0.5 (the suit from the pockets): device round pending.
+Release 0.5 (the suit from the pockets), on an AYN Thor (Peanuts Native 0.1.9, frame rate cap Game owned) with
+the same mods: holding Down wore the wet suit from pocket slot 9, and the pocket screen then showed that slot empty;
+the next hold put it back in slot 9 and the outfit worn before showed again. Saved in game with the suit on and
+restarted: it was still worn, and the next hold took it off into the pockets. Each hold logged its line, control
+came straight back, and Peanuts reported no code mismatch. The full-pockets case (`pockets full, left on`) is
+checked by the selftest but not yet on a device.
 
 Earlier releases, which put on a suit of their own, on an AYN Thor (Peanuts Native 0.1.9, frame rate cap Game owned)
 next to QoL Enhancements, Jubbsticks' Additions, ACNH Combined 3.0.3, the memory fix and movable rocks: 0.4 put the
@@ -75,7 +80,8 @@ Not yet tested on a Switch. On a Switch, the game's permissions may not allow th
 - Local player only (the one holding the controller); in local multiplayer the others are not affected.
 - On Peanuts, any exefs patch makes Peanuts build a modded variant of the game.
 - It reads the controller styles the game itself reads: full key (a Pro Controller, or Peanuts' pad), handheld,
-  and Joy-Cons held as a pair apart from the console.
+  and Joy-Cons held as a pair apart from the console. A single Joy-Con held sideways is not read.
+- The hold is counted in game frames, not in time: at a 60 fps cap it is half as long (about 0.7 seconds).
 
 ## Build
 
