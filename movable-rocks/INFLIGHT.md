@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 2:20 AM)
+# Movable rocks - in flight (Nov 30, 2026, 2:25 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Nothing committed yet.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -62,20 +62,22 @@ Told outfit-swap that movable-rocks wraps GOT slot main+0x4ae1260 (hid GetNpadSt
   the daily rock spawner's own rock count, or find the save base pointer that save load writes.
 - Shovel: classifier 0x21f5830 (dig type into [player+0x6f4]); QoL hooks main+0x23bfe84, 0x23bc518, 0x23c1fa0.
 
-## Toolchain (works)
-`py -m pip install --user ziglang` (zig 0.17.1). Build: `py -m ziglang cc -target aarch64-freestanding-none -fPIC -O2
--ffreestanding -c`, link `py -m ziglang ld.lld -shared -init mr_init -z notext` (zig cc's own -shared rejects -init).
-pyelftools 0.33, lz4, capstone present. Still to write: a linker script (MOD0 header at +4, text/ro/data/bss 4K
-aligned) and an ELF -> NSO writer (uncompressed segments are fine; reference reader acnh-qol-peanuts/tools/nso.py,
-mod0.py). QoL's PORT.md: module image budget about 4 MiB in all, ours is tiny.
+## Toolchain and module (built, commit d7eb61c)
+zig 0.17.1 (`py -m pip install --user ziglang`). `py tools/build.py` compiles src/*.c and src/crt0.s with
+`zig cc -c` (freestanding aarch64, -fPIC -Os, hidden visibility), links with `zig ld.lld -shared -init mr_init
+-z norelro -Bsymbolic -T src/link.ld` (zig cc's own -shared rejects -init; no -z notext, it set TEXTREL), writes an
+uncompressed NSO (flags 0, hashes filled) to out/subsdk8 and out/movable-rocks.zip (Atmosphere layout, with the ini
+in romfs). Last build: text 0x970, ro 0x3c0, data 0x138, bss 0x978, 3944 bytes; imports nndetailRoGetRoDataStart
+and nn::fs Open/GetFileSize/Read/Close; nothing exported (memcpy, memset, mr_init hidden so no other module binds
+to them). Module: DT_INIT finds main by the import minus 0x320, checks "FgMainParam.bcsv" at main+0x3f86dea,
+wraps the GetNpadStates GOT slot main+0x4ae1260; every 16th call it checks the tables (row sizes, ids), reads
+content:/movable-rocks.ini, patches the 5 rock rows, sets the 5 items' kind cache to the tree kind (copied from
+PltOak4 2799). Rock count for the cap is a stub (-1, always plantable) until the field count is found.
 
-## Spike plan (needs the Thor)
-spike_patch.py patches the device's first-winning copies (jubbsticks-additions-peanuts/romfs/Bcsv FgMainParam +
-ItemParam; same sizes, RSTB holds): rock rows get dig items, GardenEditStone items become Kind_Tree. Test the shovel on
-a rock with and without fruit, then plant the item; Game owned and 60 fps; QoL on and off. Restore the originals.
-Thor mod backup: C:/Users/goldy/acnh-release-test-20261126/thor-backup/mods/.
+## Spike (Nov 30, 2:20 AM on): a sonnet worker runs one Thor round with the module (60 fps and Game owned, dig and
+plant, shots in C:/Users/goldy/acnh-mods-test/shots/), waiting on the lock (held by swimtest at 2:22 AM).
 
 ## Next
-1. Spike when the IP comes (or build the module first and spike with it: it can apply the same in-memory edits).
-2. Module: ini (`romfs`? or sd path; check how QoL reads its ini on Peanuts), base check, GOT wrap, table patches
-   once the tables are loaded, kind toggle by rock count, README, Thor test with shots, commit by path.
+1. Device result from the spike round.
+2. Field rock count for the cap (static RE: target query 0x21f6fe0 -> 0x15f36e0, the daily rock spawner, or the
+   save base pointer), then README, QoL-off test, final Thor test with shots, commit by path.
