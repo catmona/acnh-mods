@@ -54,6 +54,9 @@ code. Every site avoids the words Peanuts rewrites and the ones QoL Enhancements
 
 ## Tested
 
+Release 0.4 on an AYN Thor (Peanuts Native 0.1.9, frame rate cap Game owned) next to the same mods: on, off, and a
+wet suit worn from the pockets left on as "not ours", each with its log line; no code mismatch; about 50 fps idle.
+
 Release 0.3 on an AYN Thor (Peanuts Native 0.1.9, frame rate cap Game owned) next to QoL Enhancements, Jubbsticks'
 Additions, ACNH Combined 3.0.3, the memory fix and movable rocks:
 - Holding Down put the wet suit on. Holding it again took the suit off, and the character was back in the outfit
