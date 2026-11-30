@@ -398,3 +398,13 @@ README that a carried rock vanishes at the day change.
 5. Then send the lead one line with the final install zip's path and md5, plus install notes (slot subsdk8, ini default
    enabled=1 max_rocks=6). The lead does one final install of all mods together on the Thor. Restore the save after
    every round (baseline: what was found, until outfit-swap says the 2:26 AM save is in place).
+
+## Successor 5 (movable-rocks-5, Nov 30, from 3:30 PM): tree dig-up animation (owner's ask)
+- Owner: "id like it if it had the pick up animation and stuff the tree uses". Static first, plan to lead 3.
+- Vanilla dig-up: states ScoopDig 51 -> ScoopDigGetDemo 53 -> ScoopDigGetPutaway 52 (names/ids from 0x2287054).
+  Target query 0x21f6fe0 -> 0x19fb044 -> 0x114c1e8 (field kind cache, then 0x114c4c0 / 0x113c9b0 DigItem FG+28,
+  refuses kind 0x2d). Putaway exec 0x23c2540: 0x221e380 (fruit -1), then 0x23c43c4 -> 0x2226c70 (in-play give).
+- Ring byte (owed point 2): pocket +0xa4/+0x15c = tool-ring index, 0xff none; 0x26faa50/0x26fa2dc write 0xff
+  themselves. Live pockets while playing = save holder h; info+0x12c0 = reserve copy (states in 0xc9d794).
+- Plan sent to lead 3 (Route 1: rock rows take a tree's field kind + DigItem while local fruit > 0, alone in play;
+  the game's own dig-up gives). Notes: lead 3 folder movable-rocks-5-dig-plan.md. Waiting for the OK; no build yet.
