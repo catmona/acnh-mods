@@ -37,13 +37,14 @@ mrs x16, nzcv
 str x16, [sp, #0xf8]
 mov x0, sp
 bl h_{h.handler}
-mov x17, x0
+str x0, [sp, #0x100]
 ldr x16, [sp, #0xf8]
 msr nzcv, x16
 {load}
 ldr x30, [sp, #0xf0]
+ldr x16, [sp, #0x100]
 add sp, sp, #0x110
-cbnz x17, stub_{i}_ret
+cbnz x16, stub_{i}_ret
 {addr_ld('x16', M.a(f'ret_{i}'))}
 br x16
 stub_{i}_ret:
