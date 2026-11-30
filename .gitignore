@@ -1,0 +1,22 @@
+# Never commit game code, the mod's binaries, Peanuts' files or build outputs.
+*.nso
+*.bin
+*.zip
+*.nup
+*.dex
+*.apk
+*.ips
+layout.json
+*-patch.json
+*.so
+subsdk*
+main
+main.*
+!main.ips.md
+work/
+in/
+out/
+__pycache__/
+
+# Session notes, local only
+HANDOFF.md
