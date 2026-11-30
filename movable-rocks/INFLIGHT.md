@@ -82,8 +82,14 @@ store vt[3] width, vt[4] height, vt[5](x,y) byte offset into [store+8], 8-byte i
 with 0xeb12-0xeb16, so rocks are those ids in layer 0 (extension tiles are 0xfffd). Module counts once a second,
 vtables checked inside main, -1 while no field. Build to another folder with MR_OUT=<dir> py tools/build.py.
 
-## Spike (Nov 30, 2:20 AM on): a sonnet worker runs one Thor round with the module (60 fps and Game owned, dig and
-plant, shots in C:/Users/goldy/acnh-mods-test/shots/), waiting on the lock (held by swimtest at 2:22 AM).
+## Spike rounds
+- Round 1 (2:26-2:45 AM): recorded state, backed up the save (C:/Users/goldy/acnh-mods-test/save-backup-0226/),
+  installed the zip, then ran out of turns in the Extra environment UI; nothing booted; restored and unlocked. As found:
+  mods 00-acnh-size-table, qol-enhancements-peanuts, jubbsticks-additions-peanuts, ACNH-Combined-3.0.3,
+  acnh-memory-fix-peanuts; cap Game owned, global 0; pack mod-aad0d663a37f; launcher.xml copy in acnh-mods-test/state/.
+  No vanilla bcsv on the Thor (the game is one .nup; packs hold only Pack/StaticParam.pack).
+- DM_DBG without the UI: Peanuts reads files/env-01006F8002326000.txt at every start (GameActivity.java:1019).
+- Round 2 (from 2:50 AM): worker installs the build with the rock count, boots at Game owned, digs and plants.
 
 ## Next
 1. Device result from the spike round.
