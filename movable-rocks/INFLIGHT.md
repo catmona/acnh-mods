@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 10:15 AM)
+# Movable rocks - in flight (Nov 30, 2026, 10:40 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -164,6 +164,17 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   r8-mod.json, r8-env.txt, tools/snap8.sh (records before/after). Both adb entries (726e787e USB,
   192.168.1.53:33467) are the same Thor. The leftover `01006F8002326000-mod-ee5d2635406d-work` folder predates round 2;
   leave it. Lead told at 10:15 AM; waiting for someone to open the lid.
+- Round 8b (10:09-10:30 AM, lid open): mod loaded, `test: kind_swap 0`, tables and rows patched, rocks 6 then 7.
+  Gate lines (log2 appends a stray "0x0"): 0xffff (index -1), 0x0, 0x3e0000 (while rocks -1), 0x10000 = index 1,
+  bit 0 on the island. No dig (the worker ran out of turns before reaching a rock); pockets r8b-pk0: tools only.
+  Restored to the save found (save-backup-r8b = backup-0415 md5s), mod, env and pack removed, asleep, unlocked.
+  Round 8c (dig only, fresh worker, started 10:40 AM).
+- Gate meaning (static, 10:35 AM): bit 32 is the most tested bit of that flag set (492 sites; then bit 1 336, bit 3 242),
+  so it is a basic mode flag (online play?). Never force it. Gate off: 0x23c4548 -> 0x2226c70(x19, &[msg+0x38], &1):
+  player byte <= 7, per-player bytes +0x13d4/+0x13d6, gate again, then 0x15e6498 (bits 0x1a, 1) -> 0x359fe54
+  ([main 0x4ac3a50 global], item) which looks the item up in [[main+0x4ab43c0]]+0x57e58 (the 14985-row item table
+  from round 4). So locally the item given is whatever the event put at +0x38. 0x23c43c4 is called directly from
+  0x23c2928 and 0x23c46a4 and sits in a handler table at 0x49809d8 (player action states 0x23xxxxx).
 - Gate code checked (0x23c446c-0x23c448c): word [[main+0x4ac39f8] + idx*8 + 4] bit 0 (bit 0x20 of the set), idx =
   s16 [main 0x4b487d4] (1487 code refs: a widely used global index, maybe the current player or map).
 - outfit-swap (2) (local_516bebad) will chain the same GetNpadStates slot main+0x4ae1260 from subsdk7; agreed at
