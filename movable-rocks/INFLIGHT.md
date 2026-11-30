@@ -106,8 +106,8 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   mods (Jubbsticks, ACNH-Combined) change ItemParam or FgMainParam row lengths or columns.
 - Round 4 build (4:06 AM): setup_tables now fails with a code and the value it saw (1 no tree row, 2 tree row len,
   3 tree index, 4 no fg row, 5 fg row len, 6 fg id, 7 no item row, 8 item row len, 9 item id, 10 item index) and
-  retries for about 30 s before turning off; logs `table check failed: code .. saw ..` once and `tables fine after
-  failed checks: ..` if it recovers. 5176-byte subsdk8.
+  retries for about 5 min before turning off; logs `table check failed: code .. saw ..` on each new failure and `tables fine after
+  failed checks: ..` if it recovers. 5208-byte subsdk8.
 
 ## Next (Nov 30 4:06 AM; the owner said "continue here", so this session keeps going)
 Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md (the lead also keeps it in acnh-mods/HANDOFF.md, "Ready prompt: movable rocks successor").

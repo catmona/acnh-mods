@@ -237,9 +237,13 @@ static NOINLINE void tick(void) {
     if (__atomic_exchange_n(&g_busy, 1, __ATOMIC_ACQUIRE)) return;
     if (g_state == 0) {
         int r = setup_tables();
-        if (r < 0) {   // retry about 30 s (about 4 checks a second at 60 fps), logging the first and the last failure
-            if (g_fails++ == 0) log2("table check failed: code ", (u64)-r, " saw ", g_why);
-            if (g_fails >= 120) { log2("tables not as expected: off; code ", (u64)-r, " saw ", g_why); g_state = -1; }
+        if (r < 0) {   // retry about 5 min (about 4 checks a second at 60 fps): the title screen may come before the
+                       // tables are whole. Log each new failure (code or value changed) and the last one.
+            static u64 last;
+            u64 now = ((u64)-r << 48) ^ g_why;
+            if (g_fails++ == 0 || now != last) log2("table check failed: code ", (u64)-r, " saw ", g_why);
+            last = now;
+            if (g_fails >= 1200) { log2("tables not as expected: off; code ", (u64)-r, " saw ", g_why); g_state = -1; }
         } else if (r > 0) {
             if (g_fails) log2("tables fine after failed checks: ", g_fails, "", 0);
             read_ini();
