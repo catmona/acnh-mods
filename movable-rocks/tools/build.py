@@ -98,8 +98,11 @@ def main():
     base = f'atmosphere/contents/{TITLE}'
     zp = os.path.join(OUT, 'movable-rocks.zip')
     with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
-        z.writestr(f'{base}/exefs/subsdk8', nso)
-        z.writestr(f'{base}/romfs/movable-rocks.ini', ini)
+        for name, data in ((f'{base}/exefs/subsdk8', nso), (f'{base}/romfs/movable-rocks.ini', ini)):
+            zi = zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0))   # fixed time: the same sources give the same zip
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o644 << 16
+            z.writestr(zi, data)
     print(f'wrote {zp} ({len(nso)} byte subsdk8)')
 
 
