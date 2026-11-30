@@ -4,7 +4,8 @@ Usage: build.py <profile> <out dir> [--main <decompressed main image>] [--peanut
   profile  probe   logs the outfit-change path (RequestAction, OutfitChange, wear) with svc OutputDebugString
            release the mod (not built yet)
   --main   the user's own main, decompressed (tools in acnh-qol-peanuts: nso.py). Checks every site and gap.
-  --peanuts-tables  a folder with main.changed.tsv files (Peanuts' rewritten words) and qol_sites.tsv to avoid.
+  --peanuts-tables  a folder with main.changed.tsv files (Peanuts' rewritten words) and qol_sites.tsv / qol_bindings.tsv
+                    (QoL's patch sites and the run-time bindings its subsdk6 checks, 5 words each) to avoid.
 
 Writes <out>/outfit-swap-<profile>.zip in Atmosphere layout:
   atmosphere/contents/01006F8002326000/exefs/subsdk7
@@ -214,8 +215,7 @@ ret
 # ---- probe profile ---------------------------------------------------------------------------------------------
 
 PROBE_HOOKS = [
-    # RequestAction(player, id, data[0x7a]): every action request, with its caller
-    Hook('RequestAction', 0x2272704, 'stp x29, x30, [sp, #-0x20]!', (0x2312734, 0x2314584, 0x2323b04), 'ra'),
+    # (RequestAction 0x2272704 is a QoL run-time binding: not hooked. Its data pointer may be null.)
     # the OutfitChange action handler (action 0x26): (player, player+0x18e0 action data)
     Hook('OutfitChange', 0x2322b50, 'sub sp, sp, #0x60', (0x2382f24, 0x239a334, 0x239dcc4), 'och'),
     # its item loop: (byte*, action data); items at +0x20 (8 x {Item, u8}), count at +0x68
@@ -226,19 +226,14 @@ PROBE_HOOKS = [
     Hook('RingPage25', 0x30e21b0, 'sub sp, sp, #0xd0', (0x3002454, 0x30055f4, 0x3005664), 'rg25'),
     Hook('RingPage77', 0x30e253c, 'sub sp, sp, #0x100', (0x3005e44, 0x3006b34, 0x30084c4), 'rg77'),
     # the shared state machine's change-state (sm, id): RequestAction ends here with the action id, and most action
-    # requests are inlined copies of it. Logs only id 0x26 (OutfitChange), at most 48 times
-    Hook('ChangeState', 0x3dbb160, 'stp x29, x30, [sp, #-0x20]!', (0x3d81184, 0x3d82614, 0x3d841b4), 'sc'),
+    # requests are inlined copies of it. QoL binds its first 5 words, so the site is the 6th (x1 = id, x30 = the
+    # caller's return, x29 = this frame). Logs only id 0x26 (OutfitChange), at most 48 times
+    Hook('ChangeState', 0x3dbb174, 'mov x20, x0', (0x3d81184, 0x3d82614, 0x3d841b4), 'sc'),
 ]
 
 
 def probe_handlers():
     hs = []
-    h = H('ra')
-    h.s('RA id=').reg(1, 3).s(' lr=').lr_rel().s(' up=')
-    h('ldr x0, [x21, #0xe8]', 'cbz x0, ra_noup', 'ldr x0, [x0, #8]', 'sub x0, x0, x22', 'ra_noup:', 'mov x1, #8', 'bl lhex')
-    h.s(' p=').reg(0, 10).s(' d=')
-    h('ldr x23, [x21, #0x10]').bytes_at('x23', 0x7a).flush()
-    hs.append(h)
     h = H('och')
     h.s('OC lr=').lr_rel().s(' p=').reg(0, 10).s(' a=').reg(1, 10).s(' d=')
     h('ldr x23, [x21, #0x8]').bytes_at('x23', 0x7a).flush()
@@ -263,7 +258,8 @@ def probe_handlers():
     h('ldr x9, [x21, #0x8]', 'cmp w9, #0x26', 'b.ne sc_end', addr('x9', M.a('sc_n')), 'ldr x10, [x9]',
       'cmp x10, #48', 'b.hs sc_end', 'add x10, x10, #1', 'str x10, [x9]')
     h.s('SC lr=').lr_rel().s(' up=')
-    h('ldr x0, [x21, #0xe8]', 'cbz x0, sc_noup', 'ldr x0, [x0, #8]', 'sub x0, x0, x22', 'sc_noup:', 'mov x1, #8', 'bl lhex')
+    h('ldr x0, [x21, #0xe8]', 'cbz x0, sc_noup', 'ldr x0, [x0]', 'cbz x0, sc_noup', 'ldr x0, [x0, #8]', 'sub x0, x0, x22',
+      'sc_noup:', 'mov x1, #8', 'bl lhex')
     h.s(' sm=').reg(0, 10).s(' d=')
     h('ldr x23, [x21, #0x0]').bytes_at('x23', 0x30).flush()
     h('sc_end:')
@@ -340,10 +336,14 @@ def main():
                 if l.startswith('#') or not l.strip(): continue
                 off, n = (int(x, 16) for x in l.split()[:2])
                 changed.update(off + k for k in range(0, max(n, 4), 4))
-        q = os.path.join(d, 'qol_sites.tsv')
-        if os.path.exists(q):
-            avoid = {int(l.split()[0].replace('main+', ''), 16) for l in open(q) if l.startswith('main+')}
-        print(f'tables: {len(changed)} rewritten words, {len(avoid)} QoL sites')
+        for q in ('qol_sites.tsv', 'qol_bindings.tsv'):
+            q = os.path.join(d, q)
+            if os.path.exists(q):
+                for l in open(q):
+                    if l.startswith('main+'):
+                        o = int(l.split()[0].replace('main+', ''), 16)
+                        avoid.update(o + 4 * k for k in range(5))
+        print(f'tables: {len(changed)} rewritten words, {len(avoid)} QoL words')
     if '--main' in a:
         img = open(a[a.index('--main') + 1], 'rb').read()
         bad = check_main(img, hooks, changed, avoid)

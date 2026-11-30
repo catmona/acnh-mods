@@ -86,6 +86,9 @@ def main():
         u.mem_write(MAIN + f, struct.pack('<II', 0xd2800000, 0xd65f03c0))      # mov x0, #0 ; ret
     u.mem_write(MAIN + build.GOT_GAME, struct.pack('<Q', 0))
     u.mem_write(MAIN + build.GOT_NAMEKEY_VT, struct.pack('<Q', SCR))
+    # the frame record hooked calls get in x29: [x29] -> the caller's record, whose return is main+0x123450
+    u.mem_write(SCR + 0x8000, struct.pack('<Q', SCR + 0x8100))
+    u.mem_write(SCR + 0x8108, struct.pack('<Q', MAIN + 0x123450))
 
     def call(start, until, regs):
         for i, v in regs.items(): u.reg_write(getattr(sys.modules['unicorn.arm64_const'], f'UC_ARM64_REG_X{i}'), v)
