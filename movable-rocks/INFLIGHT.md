@@ -343,6 +343,19 @@ README that a carried rock vanishes at the day change.
   change. Test-only ini keys: kind_swap, any_thread.
 - Logs to look for: "local player", "hook thread .. init thread", "rock tile gone", "fruit power dropped",
   "picked up item", "rock gone with no fruit drop", "game day", "day change: rock items removed".
+- Quality pass (lead's list, ce37c03; log fix 0b450e3): walk split into 8 row slices (one every 2nd hook call, a pass
+  every 16 calls as before); sweep of all holders only on an island load or day change, local pockets (40 slots)
+  checked each pass; release logs events only; `debug = 1` logs cost/min via nnosGetSystemTick; offsets named in one
+  block; vmethod checks every virtual call; zip reproducible (fixed zip times).
+- Round 11 (lock 2:56-3:04 PM, battery 49%): thread gate PASS (`hook thread 0x77e0ef1110 init thread 0x77e0ef1110`);
+  key back in about 1 min (only subsdk8 rewritten, the new sdk imports did not rewrite main); Play "not ready" at
+  69% and 80% first. 6 rocks seen, cap 6, game day 0x9dd. Cost (Thor, 3 minutes): hook calls (counted, every 2nd)
+  893-1642/min; slice avg 32-41 us, max 171-391 us; whole pass avg 332-352 us, max 453-696 us (spread over 8 calls);
+  sweep at load 8-15 us. No break test: the worker went east of the house to a river and never found the rock (it
+  is south of the workbench stump, south-west of the door; shots/r10b-dig-s.png). Shovel menu says "Hold", not
+  "Equip". restore0226.sh stopped after the first folder (su -c quoting); the worker restored .work by hand; I
+  checked: 22 ACNH md5s equal the backup, the only other files are another title's saves from Nov 24. Script fixed.
+  Round 11b brief: lead notes folder movable-rocks-r11b-brief.md.
 
 ## Next (Nov 30 10:45 AM)
 1. Round 10 when the lead says it is my turn (no build: subsdk8 unchanged, just Play; if the variant is not ready use
