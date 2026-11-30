@@ -545,7 +545,9 @@ static void pass_end(int n) {
     int own = island_place() == 0;
     if (own && n > seen_max) { seen_max = n; if (!cfg_max_rocks) DLOG("most rocks seen ", (u64)n, "", 0); }
     int cap = cfg_max_rocks ? cfg_max_rocks : (seen_max > VANILLA_ROCKS ? seen_max : VANILLA_ROCKS);
-    int on = own && n < cap;      // n is -1 while the island's tiles can't be read
+    // n is -1 while the island's tiles can't be read: on the own island the last answer stands, so a full island
+    // doesn't offer Plant for that moment.
+    int on = own && (n < 0 ? g_plantable == 1 : n < cap);
     if (on != g_plantable) { set_plantable(on); g_plantable = on; log2("plantable ", (u64)on, " cap ", (u64)cap); }
     if (n != g_rocks) { g_rocks = n; DLOG("rocks ", (u64)(s64)n, 0, 0); }
     if (n < 0 || !main_thread_ok()) return;
