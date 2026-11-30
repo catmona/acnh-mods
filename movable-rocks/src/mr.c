@@ -152,6 +152,9 @@ EXPORT u32 _ZN2nn4time14ToCalendarTimeEPNS0_12CalendarTimeEPNS0_22CalendarAdditi
 #define VANILLA_ROCKS 6
 static int cfg_enabled = 1, cfg_max_rocks = 0;
 static int cfg_any_thread = 0;    // test switch, not in the shipped ini: 1 changes pockets from any thread
+// The day changes this many minutes after local midnight: 300 = 5 AM, the game's own. Test switch `day_start`, not in
+// the shipped ini: set it a few minutes ahead to see a day change without moving the clock.
+static int cfg_day_start = 300;
 
 static int parse_int(const char *p, int def) {
     while (*p == ' ' || *p == '\t' || *p == '=') p++;
@@ -177,6 +180,7 @@ static void read_ini(void) {
                 else if (streq_n(p, "max_rocks", 9)) cfg_max_rocks = parse_int(p + 9, 0);
                 else if (streq_n(p, "debug", 5)) cfg_debug = parse_int(p + 5, 0);
                 else if (streq_n(p, "any_thread", 10)) cfg_any_thread = parse_int(p + 10, 0);
+                else if (streq_n(p, "day_start", 9)) cfg_day_start = parse_int(p + 9, 300);
                 while (*p && *p != '\n') p++;
             }
         }
@@ -368,7 +372,7 @@ static int main_thread_ok(void) {
     return cfg_any_thread || (g_init_thread && _ZN2nn2os16GetCurrentThreadEv() == g_init_thread);
 }
 
-// ======== the game day: the local date of (now - 5 h), as days since 2020-01-01; -1 if the clock can't be read ========
+// ======== the game day: the local date of (now - day start), as days since 2020-01-01; -1 if the clock can't be read ========
 static int days_from_civil(int y, int m, int d) {   // H. Hinnant's algorithm, days since 1970-01-01
     y -= m <= 2;
     int era = (y >= 0 ? y : y - 399) / 400;
@@ -380,7 +384,7 @@ static int days_from_civil(int y, int m, int d) {   // H. Hinnant's algorithm, d
 static int game_day(void) {
     PosixTime t; CalendarTime c; CalendarAdditionalInfo ai;
     if (_ZN2nn4time23StandardUserSystemClock14GetCurrentTimeEPNS0_9PosixTimeE(&t)) return -1;
-    t.t -= 5 * 3600;
+    t.t -= (s64)cfg_day_start * 60;
     if (_ZN2nn4time14ToCalendarTimeEPNS0_12CalendarTimeEPNS0_22CalendarAdditionalInfoERKNS0_9PosixTimeE(&c, &ai, &t)) return -1;
     if (c.month < 1 || c.month > 12 || c.day < 1 || c.day > 31) return -1;
     int d = days_from_civil(c.year, c.month, c.day) - days_from_civil(2020, 1, 1);
