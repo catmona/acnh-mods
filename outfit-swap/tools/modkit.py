@@ -130,7 +130,10 @@ class Module:
         self.str_addr = {}
         for s in self.strings:
             self.str_addr[s] = TEXT + len(ro); ro += s.encode() + b'\0'
-        RO = TEXT; DATA = rup(TEXT + len(ro))
+        # Peanuts maps modules in 16 KiB pages and seals [0, round_up_16K(text end)) read+execute: every segment
+        # starts on a 16 KiB boundary (text_max is a multiple of 0x4000)
+        assert TEXT % 0x4000 == 0
+        RO = TEXT; DATA = rup(TEXT + len(ro), 0x4000)
         self.addr = {}
         o = DATA
         for n, sz in self.data_vars.items():
