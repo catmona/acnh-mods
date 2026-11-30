@@ -14,6 +14,18 @@ padding (tbnz reaches only 32 KB):
   G2  adrp x9, GATE ; ldrb w9, [x9, #lo] ; b G3
   G3  cbz w9, G3+8 ; b 0x21f7dac (the tree's powered dig-up, x21 = the rock's tile item) ; b 0x21f7f34
 GATE is one byte in main's bss slack that the module sets each tick (own island, alone). x9 is dead in both targets.
+
+The rock items' kind (GardenEditList) isn't pocketable, and 63 other items share it, so the table stays as it is. All
+three pocketable checks (0x267e788, 0x267e8b4, 0x267e9e0) call 0x1a14730(x0), the item id at [x0+8]. Its first word
+(ldr x8,[x0,#0x10]) becomes a b into seven more gaps: for the five rock item ids return 1, else run that ldr and go on
+at 0x1a14734. Only w9/w10 change (scratch at a function's entry). This needs no module, so it also holds with enabled=0.
+  C1  ldrh w9,[x0,#8] ; movz w10,#14136 ; b C2
+  C2  cmp w9,w10 ; b.eq YES ; b C3
+  C3  sub w10,w9,#1142 ; cmp w10,#5 ; b C4
+  C4  b.hi NO ; movz w9,#0x35 (bits 0,2,4,5: 1142 1144 1146 1147) ; b C5
+  C5  lsr w9,w9,w10 ; tbnz w9,#0,YES ; b NO
+  NO  ldr x8,[x0,#0x10] ; b 0x1a14734
+  YES mov w0,#1 ; ret
 """
 import argparse, hashlib, io, os, struct, subprocess, sys, zipfile
 from elftools.elf.elffile import ELFFile
@@ -29,6 +41,10 @@ DATA_FILE, DATA_MEM = 0x1000, 0x4000         # data bytes in the file, data + bs
 BUILD_ID = 'ff1d1c05670db6021c85b624a710b963'   # ACNH 3.0.3 main
 SITE, NO_POWER, DIG_UP, BREAK = 0x21f7e14, 0x21f7e18, 0x21f7dac, 0x21f7f34
 GAPS = (0x21f91b4, 0x21f63f4, 0x21fa4d4)     # 3 words each: ret + zero padding + next prologue, no refs (checks 1-2)
+CHECK = 0x1a14730                            # the shared pocketable check, called by all three wrappers
+CHECK_FIRST = 0xf9400808                     # its first word, ldr x8,[x0,#0x10]
+CHECK_GAPS = (0x1a0e7b4, 0x1a0f9f4, 0x1a102d4, 0x1a12e34, 0x1a17df4, 0x1a199b4, 0x1a1a5b4)   # C1-C5, NO, YES
+ROCK_ITEMS = (14136, 1142, 1144, 1146, 1147)  # GardenEditStone, B-E (the module's ROCK_ITEM)
 GATE = 0x5a05f80                             # main bss slack 0x5a05a18-0x5a06000; outfit-swap's SLOTS use 0x5a05c00-0x5a05c08
 CFLAGS = ['-target', 'aarch64-freestanding-none', '-mcpu=cortex_a57', '-ffixed-x18', '-fPIC', '-Os', '-ffreestanding',
           '-fno-builtin', '-fvisibility=hidden', '-fno-stack-protector', '-mno-outline-atomics', '-fno-exceptions',
@@ -66,13 +82,42 @@ def ldrb_w(rt, rn, off):
 VANILLA_SITE = tbnz0(SITE, BREAK)
 
 
+def b_cond(pc, t, cond):
+    d = (t - pc) >> 2
+    assert -(1 << 18) <= d < (1 << 18)
+    return 0x54000000 | ((d & 0x7ffff) << 5) | cond
+
+
+def movz_w(rd, v):
+    return 0x52800000 | (v << 5) | rd
+
+
+def check_words():
+    """The pocketable check's site, then its gaps in order."""
+    c1, c2, c3, c4, c5, no, yes = CHECK_GAPS
+    first = ROCK_ITEMS[1]
+    mask = sum(1 << (i - first) for i in ROCK_ITEMS[1:])
+    span = max(ROCK_ITEMS[1:]) - first
+    eq, hi = 0, 8
+    gaps = [
+        (c1, [0x79401009, movz_w(10, ROCK_ITEMS[0]), b(c1 + 8, c2)]),                   # ldrh w9,[x0,#8]
+        (c2, [0x6b0a013f, b_cond(c2 + 4, yes, eq), b(c2 + 8, c3)]),                     # cmp w9,w10
+        (c3, [0x5100012a | (first << 10), 0x7100015f | (span << 10), b(c3 + 8, c4)]),   # sub w10,w9,# ; cmp w10,#
+        (c4, [b_cond(c4, no, hi), movz_w(9, mask), b(c4 + 8, c5)]),
+        (c5, [0x1aca2529, tbnz0(c5 + 4, yes, 9), b(c5 + 8, no)]),                       # lsr w9,w9,w10
+        (no, [CHECK_FIRST, b(no + 4, CHECK + 4)]),
+        (yes, [movz_w(0, 1), 0xd65f03c0]),                                              # ret
+    ]
+    return [(CHECK, b(CHECK, c1))] + [(g + 4 * i, w) for g, ws in gaps for i, w in enumerate(ws)]
+
+
 def ips_words():
-    """[(main offset, word)]: the site, then the three gaps in order."""
+    """[(main offset, word)]: the shovel's site and its three gaps, then the pocketable check's."""
     g1, g2, g3 = GAPS
     return [(SITE, b(SITE, g1)),
             (g1, tbnz0(g1, g1 + 8)), (g1 + 4, b(g1 + 4, NO_POWER)), (g1 + 8, b(g1 + 8, g2)),
             (g2, adrp(g2, GATE)), (g2 + 4, ldrb_w(9, 9, GATE & 0xfff)), (g2 + 8, b(g2 + 8, g3)),
-            (g3, cbz_w(g3, g3 + 8)), (g3 + 4, b(g3 + 4, DIG_UP)), (g3 + 8, b(g3 + 8, BREAK))]
+            (g3, cbz_w(g3, g3 + 8)), (g3 + 4, b(g3 + 4, DIG_UP)), (g3 + 8, b(g3 + 8, BREAK))] + check_words()
 
 
 def ips32(words):
@@ -90,15 +135,18 @@ def ips_header(words):
 
 
 def check_main(path):
-    """Vanilla 3.0.3: the site holds the expected tbnz and every gap word is zero."""
+    """Vanilla 3.0.3: both sites hold the expected words and every gap word is zero."""
     img = open(path, 'rb').read()
     rd = lambda o: struct.unpack_from('<I', img, o)[0]
     if rd(SITE) != VANILLA_SITE:
         sys.exit(f'{path}: site {SITE:#x} holds {rd(SITE):#010x}, expected {VANILLA_SITE:#010x}')
-    bad = [hex(o) for o, _ in ips_words()[1:] if rd(o)]
+    if rd(CHECK) != CHECK_FIRST:
+        sys.exit(f'{path}: check {CHECK:#x} holds {rd(CHECK):#010x}, expected {CHECK_FIRST:#010x}')
+    gap_words = [o for o, _ in ips_words() if o not in (SITE, CHECK)]
+    bad = [hex(o) for o in gap_words if rd(o)]
     if bad:
         sys.exit(f'{path}: gap words not zero: {", ".join(bad)}')
-    print(f'main checked: site {VANILLA_SITE:#010x}, {len(ips_words()) - 1} gap words zero')
+    print(f'main checked: site {VANILLA_SITE:#010x}, check {CHECK_FIRST:#010x}, {len(gap_words)} gap words zero')
 
 
 def run(cmd):

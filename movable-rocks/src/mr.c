@@ -4,8 +4,9 @@
 //   - Dig-up: the IPS turns one branch of the shovel's tile check (main+0x21f7e14, the fruit-powered rock test) into a
 //     jump to a trampoline in main's padding. With the gate byte (main bss slack) set it takes the tree's powered dig-up
 //     branch, else the vanilla powered break. The game then runs its own dig, hold-up and put-away and spends the fruit;
-//     each rock row's DigItem is its GardenEditStone item, so that is what the dig gives (the module also marks
-//     that item kind pocketable, else the game refuses it). Without fruit a shovel hits
+//     each rock row's DigItem is its GardenEditStone item, so that is what the dig gives (the game would refuse it, as its
+//     kind isn't pocketable: the IPS also makes the shared pocketable check answer yes for those five item ids
+//     only). Without fruit a shovel hits
 //     the rock as vanilla. The module sets the gate each frame: own island (fields+0x200 == 0) and one player present.
 //   - Plant: GardenEditStone items read as Kind_Tree (item kind cache), so the pocket offers Plant; each rock row's
 //     BuryItem is its item, so the plant lookup finds the rock. At max_rocks rocks they read as their own kind again.
@@ -49,16 +50,6 @@ typedef signed char s8;
 #define FG_ID             44          // FgMainParam u16: the row's field item id
 #define IP_ID             280         // ItemParam u16: the row's item id
 #define TREE_REF_ITEM     2799        // PltOak4, a Kind_Tree item: its cached kind is the value to copy
-// ItemKind table (read as 0x1a147d0-0x1a14964 does). The game puts an item in the pockets only if its kind's row has
-// a nonzero byte in column COL_POCKETABLE (0x267e788: the obtain 0x2226e6c and the pocket add 0x26fb0e4).
-#define G_ITEMKIND        0x522a778   // u64: the ItemKind table object
-#define IK_LIST_MIN       0x1b0       // u32 count, +0x1b8 row pointer array by kind
-#define IK_LIST           0x1b8
-#define IK_LIST_COUNT     0x1c0       // s32: >= 1 when the array is the one in use
-#define IK_RAW            0xb0        // else [[+0xb0]+8] is the bcsv itself, +0xc8 count and +0xd0 a row mask
-#define IK_MASK_COUNT     0xc8
-#define IK_MASK           0xd0
-#define COL_POCKETABLE    0x49129b27u
 // The island's field items (the game's tile read 0x195033c -> 0x11e4f58): fields = [[main+GOT_FIELDS]], main field
 // map at fields+0x1f8, item layer 0 at map+0xd0; the layer's object at +0x28: vt[0] = tile store, vt[2] = ready.
 // Store: vt[3] width, vt[4] height, vt[5](x, y) byte offset into the items at [store+8], 8 bytes each, u16 id first.
@@ -244,39 +235,13 @@ static u16 *g_kinds; static u32 g_nkinds;
 static int g_rock_kind_idx[NROCK];
 static u16 g_rock_kind_own[NROCK], g_tree_kind;
 static u8 *g_fgrow[NROCK];
-static u64 g_ik; static u8 *g_pocket[NROCK];   // each rock item kind's pocketable byte
 static u64 g_why;   // the value behind the last failed check, for the log
 #define FAIL(code, v) do { g_why = (u64)(v); return -(code); } while (0)
-// The ItemKind row of `kind`, or 0.
-static u8 *kind_row(u64 t, u32 kind) {
-    int n = (int)rd32(t + IK_LIST_COUNT);
-    if (n >= 1) {
-        if ((u32)n <= kind || rd32(t + IK_LIST_MIN) <= kind) return 0;
-        u64 rows = rd64(t + IK_LIST);
-        return rows ? (u8 *)rd64(rows + 8ull * kind) : 0;
-    }
-    u64 p = rd64(t + IK_RAW);
-    u8 *h = p ? (u8 *)rd64(p + 8) : 0;
-    if (!h) return 0;
-    if (rd32(t + IK_MASK_COUNT) > kind) { u8 *m = (u8 *)rd64(t + IK_MASK); if (!m || !m[kind]) return 0; }
-    u32 count = *(u32 *)h, len = *(u32 *)(h + 4); u16 nf = *(u16 *)(h + 8);
-    if (count <= kind || !len || !nf) return 0;
-    return h + 8ull * nf + (h[0xa] ? 0x1c : 0xc) + (u64)len * kind;
-}
-// The byte of column `hash` in a bcsv row, or 0: the header lists {hash, offset} per column.
-static u8 *col_byte(u8 *row, u32 hash) {
-    u8 *h = row ? hdr_of(row) : 0; if (!h) return 0;
-    u32 len = *(u32 *)(h + 4); u16 nf = *(u16 *)(h + 8);
-    u8 *e = h + (h[0xa] ? 0x1c : 0xc);
-    for (u32 i = 0; i < nf; i++, e += 8)
-        if (*(u32 *)e == hash) { u32 o = *(u32 *)(e + 4); return o < len ? row + o : 0; }
-    return 0;
-}
 // All tables there and shaped as expected, the kind values found: 1. Not yet: 0. A check failed: -code (g_why says
 // what it saw); the caller retries for a while, since a table can be half filled while it loads. Writes nothing.
 static int setup_tables(void) {
-    u64 fg = fg_table(), ip = ip_table(), kc = kind_cache(), ik = rd64(g_main + G_ITEMKIND);
-    if (!fg || !ip || !kc || !ik) return 0;
+    u64 fg = fg_table(), ip = ip_table(), kc = kind_cache();
+    if (!fg || !ip || !kc) return 0;
     u32 nk = rd32(kc); u16 *kinds = (u16 *)rd64(kc + 8);
     if (!nk || !kinds || !rd32(fg + TBL_COUNT) || !rd32(ip + TBL_COUNT)) return 0;
     u8 *tree = row_of(ip, TREE_REF_ITEM);
@@ -297,14 +262,7 @@ static int setup_tables(void) {
         g_rock_kind_idx[i] = k; g_rock_kind_own[i] = kinds[k];
     }
     g_kinds = kinds; g_nkinds = nk; g_tree_kind = kinds[ti];
-    // Trees are pocketable: a check that this is the right table and column before anything is written.
-    u8 *tb = col_byte(kind_row(ik, g_tree_kind), COL_POCKETABLE);
-    if (!tb || *tb != 1) FAIL(11, tb ? *tb : ((u64)rd32(ik + IK_LIST_COUNT) << 32) | g_tree_kind);
-    for (int i = 0; i < NROCK; i++) {
-        g_pocket[i] = col_byte(kind_row(ik, g_rock_kind_own[i]), COL_POCKETABLE);
-        if (!g_pocket[i] || *g_pocket[i] > 1) FAIL(12, ((u64)i << 32) | g_rock_kind_own[i]);
-    }
-    g_fg = fg; g_ip = ip; g_kc = kc; g_ik = ik;
+    g_fg = fg; g_ip = ip; g_kc = kc;
     return 1;
 }
 // B5: the tables can be rebuilt (a reload frees the old ones). Same objects, same arrays, same rows, or stop.
@@ -312,15 +270,9 @@ static int tables_same(void) {
     if (fg_table() != g_fg || ip_table() != g_ip || kind_cache() != g_kc) return 0;
     if ((u16 *)rd64(g_kc + 8) != g_kinds || rd32(g_kc) != g_nkinds) return 0;
     for (int i = 0; i < NROCK; i++) if (row_of(g_fg, ROCK_FG[i]) != g_fgrow[i]) return 0;
-    if (rd64(g_main + G_ITEMKIND) != g_ik) return 0;
-    for (int i = 0; i < NROCK; i++)
-        if (col_byte(kind_row(g_ik, g_rock_kind_own[i]), COL_POCKETABLE) != g_pocket[i]) return 0;
     return 1;
 }
 static void patch_rows(void) {
-    u8 was = *g_pocket[0];
-    for (int i = 0; i < NROCK; i++) *g_pocket[i] = 1;   // else the dug rock's item is refused and lost
-    log2("rock item kind pocketable; kind ", g_rock_kind_own[0], " was ", was);
     for (int i = 0; i < NROCK; i++) {
         *(u16 *)(g_fgrow[i] + FG_BURY) = ROCK_ITEM[i];
         *(u16 *)(g_fgrow[i] + FG_DIG) = ROCK_ITEM[i];

@@ -12,7 +12,8 @@ A code mod for ACNH 3.0.3 that lets you dig a rock up and plant it somewhere els
   island, and while more than one player is present, a fruit-powered hit breaks the rock as it always does, and rocks
   can only be planted on your own island.
 
-An ini setting turns the mod off.
+An ini setting turns the mod off. With `enabled = 0` the five rock items stay pocketable (the patch file does that on
+its own), so a rock you're still carrying can be moved or sold.
 
 ## Install
 
@@ -33,7 +34,7 @@ apply, and the module checks main before it changes anything and stays off.
 
 ```ini
 [movable-rocks]
-enabled = 1      ; 0: the game as it is
+enabled = 1      ; 0: no digging, planting or overnight removal (carried rocks can still be moved or sold)
 max_rocks = 0    ; the most rocks the island may hold; 0 = the island's own count (at least 6)
 ```
 
@@ -48,6 +49,9 @@ Two parts: an exefs module (`subsdk8`) and a small IPS patch.
   a rock) into a jump to a few instructions placed in unused padding. They read one byte the module sets. Byte set: the
   game takes its tree dig-up path with the rock's tile. Byte clear: the normal powered break. The axe, the net and
   everything else never reach this code.
+- **Pocketing:** the game won't put a rock item in the pockets by itself. The patch also changes the one check its
+  "can this be pocketed" tests share (`main+0x1a14730`): it answers yes for the five rock item ids and leaves every
+  other item, including the 63 others of the same item kind, as the game has it.
 - **The module** wraps the game's controller reads (all five controller styles) and chains to the originals. About
   every 33 ms it does a small slice of work.
 - **The gate:** the byte is set only on your own island with one player present, and only if every patch word is in
@@ -69,7 +73,7 @@ the memory fix, the 2x swim cheat or Outfit swap.
 
 | Mod | Words of `main` it uses |
 |---|---|
-| Movable rocks | `0x21f7e14`; padding `0x21f91b4`, `0x21f63f4`, `0x21fa4d4` (12 bytes each); data `0x5a05f80-0x5a05fff` |
+| Movable rocks | `0x21f7e14`; `0x1a14730`; padding `0x21f91b4`, `0x21f63f4`, `0x21fa4d4`, `0x1a0e7b4`, `0x1a0f9f4`, `0x1a102d4`, `0x1a12e34`, `0x1a17df4`, `0x1a199b4`, `0x1a1a5b4` (up to 12 bytes each); data `0x5a05f80-0x5a05fff` |
 | Outfit swap | `0x226af00`; padding `0x222dee4`, `0x22306b4`, `0x2231e54`; data `0x5a05c00-0x5a05cff` |
 
 ## Cost
@@ -87,6 +91,8 @@ the memory fix, the 2x swim cheat or Outfit swap.
 - Rock items anywhere other than pockets and home storage (dropped on the ground, for example) aren't removed.
 - The day change removes every GardenEditStone item. No other source of them was found in the game's item, recipe,
   remake or event flag tables; shop, mail and Nook Miles reward tables weren't checked.
+- A second, name-based item query in the game (`main+0x1a12e40`, its "belongings" and "bag" questions) reads the
+  item kind itself and isn't changed. Digging, receiving and planting don't call it directly.
 - Without the mod, rock items left in pockets or storage can't be planted and no longer vanish.
 
 ## Build
