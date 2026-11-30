@@ -109,11 +109,20 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   retries for about 5 min before turning off; logs `table check failed: code .. saw ..` on each new failure and `tables fine after
   failed checks: ..` if it recovers. 5208-byte subsdk8.
 
+- Round 4 (4:14-4:38 AM): module loaded (`main 0x77d7776000 npad was 0x77f0d13f98`), then `table check failed: code
+  0x4 saw 0x3a89` at about 7.4 s and the same for 10 min (no off line: at 30 fps 1200 checks take about 10 min). Code 4
+  = no FgMainParam row for StoneA. The "FG table" had 0x3a89 = 14985 rows; FgMainParam has 628 rows, ids 0xea60-0xf618.
+  So [[main+0x4ab43c0]]+0x57e58 is another table keyed by item id. Cause found statically: the FgMainParam object is
+  the main global [main+0x5050358] (its class's file name method 0x1143d64 returns "FgMainParam.bcsv"; vtables
+  0x4887fd0/0x4888028 stored over it in 0x1130d30; 157 code refs, e.g. 0x11342bc does the same id - min lookup).
+  Fixed in mr.c (G_FGMAIN). Restore: fine; the UI showed 5 mods all on in order and cap Game owned; save matched the
+  fresh backup save-backup-0415. Worker notes: tapping the ACNH tile launches the game (long-press opens details);
+  thor.py pad found no Odin Controller, so the dig needs another input route (see the thor skill).
+
 ## Next (Nov 30 4:06 AM; the owner said "continue here", so this session keeps going)
 Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md (the lead also keeps it in acnh-mods/HANDOFF.md, "Ready prompt: movable rocks successor").
-1. Thor round 4 (same steps as round 3, shots `r4-*`, save backup save-backup-0353): read the failure code. Then fix
-   the shape check (if the romfs mods change the layout, find columns by the bcsv header's field hashes) and dig and
-   plant. Round 3 steps for reference:
+1. Thor round 5 (same steps, shots `r5-*`, save backup save-backup-0415): expect `plantable .. rocks ..`, then dig
+   and plant. Pad input: find what works in Peanuts (thor.py pad saw no Odin Controller). Round 3 steps for reference:
    - record the state (mods, cap, packs, env file, save md5s); push mods/movable-rocks/ (exefs/subsdk8,
      romfs/movable-rocks.ini, mod.json order 5, enabled) and DM_DBG=1 in files/env-01006F8002326000.txt;
    - Play, wait for pack.tsv; quote `[movable-rocks]` lines; dig a rock, plant the item, shots;

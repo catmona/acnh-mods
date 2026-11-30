@@ -18,8 +18,8 @@ typedef long long s64;
 #define OFF_EXPORT        0x320       // nndetailRoGetRoDataStart, a main export
 #define OFF_CHECKSTR      0x3f86dea   // "FgMainParam.bcsv" in main's rodata: checks the base and the game version
 #define GOT_NPAD_FULL     0x4ae1260   // nn::hid::GetNpadStates(NpadFullKeyState*, int, const u32&), PLT 0x3f05550
-#define GOT_PARAMS        0x4ab43c0   // &g_params; [g_params]+0x57e58 = FgMainParam table (code 0x21f5cd0)
-#define OFF_FG_IN_PARAMS  0x57e58
+#define G_FGMAIN          0x5050358   // main global: the FgMainParam table object (its class's file name method 0x1143d64
+                                      // returns "FgMainParam.bcsv"; vtables 0x4887fd0, 0x4888028, set in 0x1130d30)
 #define GOT_ITEMPARAM     0x4ac0428   // &g_itemparam; [g_itemparam] = ItemParam table (code 0x21f5d7c)
 #define GOT_KINDCACHE     0x4ac00c8   // kind cache {u32 count; u16 *kinds at +8}, by ItemParam row (code 0x21f5e0c)
 // A loaded table: +0x1d8 u32 count, +0x1e0 row pointer array by (id - min id), +0x1f8 u16 min id.
@@ -116,11 +116,7 @@ static int row_index(u8 *row) {   // as the game computes it (0x21f5dc4-0x21f5e0
     return (int)((u64)(row - d) / len);
 }
 
-static u64 fg_table(void) {
-    u64 g = rd64(g_main + GOT_PARAMS); if (!g) return 0;
-    u64 p = rd64(g); if (!p) return 0;
-    return rd64(p + OFF_FG_IN_PARAMS);
-}
+static u64 fg_table(void) { return rd64(g_main + G_FGMAIN); }
 static u64 ip_table(void) { u64 g = rd64(g_main + GOT_ITEMPARAM); return g ? rd64(g) : 0; }
 
 static u16 *g_kinds; static u32 g_nkinds;
@@ -237,8 +233,8 @@ static NOINLINE void tick(void) {
     if (__atomic_exchange_n(&g_busy, 1, __ATOMIC_ACQUIRE)) return;
     if (g_state == 0) {
         int r = setup_tables();
-        if (r < 0) {   // retry about 5 min (about 4 checks a second at 60 fps): the title screen may come before the
-                       // tables are whole. Log each new failure (code or value changed) and the last one.
+        if (r < 0) {   // retry 1200 checks (about 10 min at ACNH's 30 fps, half that at 60): the title screen may come
+                       // before the tables are whole. Log each new failure (code or value changed) and the last one.
             static u64 last;
             u64 now = ((u64)-r << 48) ^ g_why;
             if (g_fails++ == 0 || now != last) log2("table check failed: code ", (u64)-r, " saw ", g_why);
