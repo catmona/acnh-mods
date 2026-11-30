@@ -329,6 +329,12 @@ static int walk_rows(u32 y0, u32 y1) {
     return n;
 }
 
+// fields+0x200: 0 on the player's own island; 0xdead while no field is loaded.
+static u32 island_place(void) {
+    u64 fields = rd64(rd64(g_main + GOT_FIELDS));
+    return fields ? rd32(fields + FIELDS_PLACE) : 0xdead;
+}
+
 // ======== players ========
 static u64 player_info(int idx) { u64 b = rd64(g_main + G_PLAYER_INFO); return b ? b + (u64)idx * PI_STRIDE : 0; }
 static int player_there(int idx) {
@@ -485,13 +491,12 @@ static int ips_there(void) {
     return 1;
 }
 static void gate_set(int on) { if (g_ips) *(volatile u8 *)(g_main + GATE_OFF) = (u8)(on != 0); }
-// Each tick: own island (fields+0x200 == 0, with a field loaded) and exactly one player present. The game itself checks
-// the shovel (the trampoline is on the shovel's tile check only) and the fruit power (the branch it replaces).
+// Each tick: own island and exactly one player present. The game itself checks the shovel (the trampoline is on the
+// shovel's tile check only) and the fruit power (the branch it replaces).
 static void gate_update(void) {
-    u64 fields = rd64(rd64(g_main + GOT_FIELDS));
-    u32 place = fields ? rd32(fields + FIELDS_PLACE) : 0xdead;
+    u32 place = island_place();
     int present = players_present();
-    int on = fields && place == 0 && present == 1;
+    int on = place == 0 && present == 1;
     u64 key = (u64)place << 16 | (u64)(present & 0xff) << 8 | (u64)on;
     if (key == g_gate_key) return;
     int first = g_gate_key == ~0ull, was = (int)(g_gate_key & 1);
@@ -531,10 +536,12 @@ static void pass_end(int n) {
     int loaded = n >= 0 && !g_prev_ok;
     g_prev_ok = n >= 0;
     // B4: the cap is checked after every pass, so a plant at the cap - 1 turns Plant off within half a second.
+    // Only the player's own island counts toward the cap, and rock items can be planted only there.
     static int seen_max;
-    if (n > seen_max) { seen_max = n; if (!cfg_max_rocks) DLOG("most rocks seen ", (u64)n, "", 0); }
+    int own = island_place() == 0;
+    if (own && n > seen_max) { seen_max = n; if (!cfg_max_rocks) DLOG("most rocks seen ", (u64)n, "", 0); }
     int cap = cfg_max_rocks ? cfg_max_rocks : (seen_max > VANILLA_ROCKS ? seen_max : VANILLA_ROCKS);
-    int on = n < 0 || n < cap;
+    int on = own && n < cap;      // n is -1 while the island's tiles can't be read
     if (on != g_plantable) { set_plantable(on); g_plantable = on; log2("plantable ", (u64)on, " cap ", (u64)cap); }
     if (n != g_rocks) { g_rocks = n; DLOG("rocks ", (u64)(s64)n, 0, 0); }
     if (n < 0 || !main_thread_ok()) return;
