@@ -1,13 +1,16 @@
 // Movable rocks for Animal Crossing: New Horizons 3.0.3 (main build ff1d1c05670db6021c85b624a710b963).
-// Loads as exefs subsdk8. It writes no game code: at DT_INIT it wraps one GOT slot in main's data (the controller
-// read, called every frame) and chains to the old pointer. Rocks stay vanilla: without fruit a shovel or axe hits them.
-//   - Pick-up: when a rock tile vanishes from the island while the local player's fruit-power counter drops (the
-//     vanilla fruit-powered rock break), the module gives the matching GardenEditStone item through the game's own
-//     pocket add (called through a computed pointer), stamped with today's game day.
+// Loads as exefs subsdk8, next to one IPS (tools/build.py writes both). At DT_INIT it wraps one GOT slot in main's
+// data (the controller read, called every frame) and chains to the old pointer.
+//   - Dig-up: the IPS turns one branch of the shovel's tile check (main+0x21f7e14, the fruit-powered rock test) into a
+//     jump to a trampoline in main's padding. With the gate byte (main bss slack) set it takes the tree's powered dig-up
+//     branch, else the vanilla powered break. The game then runs its own dig, hold-up and put-away and spends the fruit;
+//     each rock row's DigItem is its GardenEditStone item, so that is what the dig gives. Without fruit a shovel hits
+//     the rock as vanilla. The module sets the gate each frame: own island (fields+0x200 == 0) and one player present.
 //   - Plant: GardenEditStone items read as Kind_Tree (item kind cache), so the pocket offers Plant; each rock row's
 //     BuryItem is its item, so the plant lookup finds the rock. At max_rocks rocks they read as their own kind again.
-//   - Day change (5 AM, like the island's own rock refill): stamped rock items from an earlier day are removed from
-//     every player's pockets and home storage. Unstamped ones (from elsewhere) are left alone.
+//   - Day change (5 AM, like the island's own rock refill): every GardenEditStone item is removed from every player's
+//     pockets and home storage (vanilla never gives one). The day is checked while the game runs: a rock item kept
+//     while the game was closed over 5 AM stays until the next day change the module sees.
 // Cost: the island walk is split over 8 hook calls (one slice of rows every 2nd call); see the README for measurements
 // (ini `debug = 1` logs the max and average per minute).
 // Settings: content:/movable-rocks.ini (romfs), read once the tables are loaded.
@@ -40,6 +43,7 @@ typedef signed char s8;
 #define FG_ROW_LEN        244
 #define IP_ROW_LEN        548
 #define FG_BURY           20          // FgMainParam u16 BuryItem (CRCPedia 0x6ac5a6df): the item that plants as this object
+#define FG_DIG            28          // FgMainParam u16 DigItem: what a dig-up gives (only reader 0x113c9b0 <- 0x114c54c)
 #define FG_ID             44          // FgMainParam u16: the row's field item id
 #define IP_ID             280         // ItemParam u16: the row's item id
 #define TREE_REF_ITEM     2799        // PltOak4, a Kind_Tree item: its cached kind is the value to copy
@@ -51,18 +55,14 @@ typedef signed char s8;
 #define MAP_LAYER0        0xd0
 #define LAYER_HOLDER      0x28
 #define STORE_ITEMS       8
-// Players (0x25738b0, 0x2573a50, 0x24830c0, 0x2235d54, 0x221de88, 0x221e380)
-// The PlayerId add 0x25738b0 -> 0x2573a50 refuses every player in play (its filter 0x2407c6c mode 2 is the in-play
-// bit mask [mgr+0x431fc0]), so it can't give to the player who broke the rock (round 11b). Its core is used instead:
-#define F_POCKET_PUT      0x26faa50   // bool (pockets base, const Item*, u8 *page out, u32 *slot out, NULL): the pockets'
-                                      // own add (stacks, keeps to the unlocked slots); 0x2573a50 calls it inside the gate
+#define FIELDS_PLACE      0x200       // u32: 0 on the player's own island (R11a; readers 0x845c80, 0x87bf30, 0x21e5120)
+// Players (0x2573a50, 0x24830c0, 0x2235d54)
 #define F_PLAYER_DATA     0x24830c0   // void *(player manager, const PlayerId*, 1): a player's data, 0 if none
 #define G_PLAYER_MGR      0x54021a0   // u64: the player manager (GOT 0x4ab4f78)
 #define G_SAVE_ROOT       0x5474040   // u64: save root; [root+0x20] = the default item holder (0x2573a50)
 #define G_PLAYER_INFO     0x53ee400   // u64: per-player runtime info, PI_STRIDE bytes each (GOT 0x4ab4fb8)
 #define G_MAIN_PID        0x538e168   // u8: the player id the game falls back to offline (0x2235d54; GOT 0x4ab5038)
 #define PI_STRIDE         0x13f0
-#define PI_FRUIT          8           // s32 fruit power 0..10 (eating adds, 0x221e35c; a powered break takes 1, 0x221e478)
 #define PI_VALID_A        0x13d4      // u8, u8: both set for a player that is there
 #define PI_VALID_B        0x13d6
 #define ROOT_HOLDER       0x20
@@ -92,6 +92,10 @@ static const u16 ROCK_FG[NROCK]   = { 0xeb12, 0xeb13, 0xeb16, 0xeb15, 0xeb14 }; 
 static const u16 ROCK_ITEM[NROCK] = { 14136, 1142, 1144, 1146, 1147 };           // GardenEditStone, B, C, D, E
 #define ROCK_FG_MIN 0xeb12
 #define ROCK_FG_MAX 0xeb16
+
+// The IPS words (tools/build.py writes this header with the IPS: IPS_N words {main offset, word}, and GATE_OFF, the
+// gate byte's main offset). The gate is written only when every word is in main, so without the IPS nothing changes.
+#include "mr_ips.h"
 
 // ======== freestanding helpers ========
 __attribute__((visibility("hidden"))) void *memcpy(void *d, const void *s, unsigned long n) { u8 *a = d; const u8 *b = s; while (n--) *a++ = *b++; return d; }
@@ -147,7 +151,6 @@ EXPORT u32 _ZN2nn4time14ToCalendarTimeEPNS0_12CalendarTimeEPNS0_22CalendarAdditi
 #define VANILLA_ROCKS 6
 static int cfg_enabled = 1, cfg_max_rocks = 0;
 static int cfg_any_thread = 0;    // test switch, not in the shipped ini: 1 changes pockets from any thread
-static int cfg_probe = 0;         // test switch, not in the shipped ini: 1 = log-only probe, the module changes nothing
 
 static int parse_int(const char *p, int def) {
     while (*p == ' ' || *p == '\t' || *p == '=') p++;
@@ -173,7 +176,6 @@ static void read_ini(void) {
                 else if (streq_n(p, "max_rocks", 9)) cfg_max_rocks = parse_int(p + 9, 0);
                 else if (streq_n(p, "debug", 5)) cfg_debug = parse_int(p + 5, 0);
                 else if (streq_n(p, "any_thread", 10)) cfg_any_thread = parse_int(p + 10, 0);
-                else if (streq_n(p, "probe", 5)) cfg_probe = parse_int(p + 5, 0);
                 while (*p && *p != '\n') p++;
             }
         }
@@ -264,20 +266,19 @@ static int tables_same(void) {
     return 1;
 }
 static void patch_rows(void) {
-    for (int i = 0; i < NROCK; i++) *(u16 *)(g_fgrow[i] + FG_BURY) = ROCK_ITEM[i];
-    log2("rock rows patched (BuryItem); tree kind ", g_tree_kind, " rock item kind ", g_rock_kind_own[0]);
+    for (int i = 0; i < NROCK; i++) {
+        *(u16 *)(g_fgrow[i] + FG_BURY) = ROCK_ITEM[i];
+        *(u16 *)(g_fgrow[i] + FG_DIG) = ROCK_ITEM[i];
+    }
+    log2("rock rows patched (BuryItem, DigItem); tree kind ", g_tree_kind, " rock item kind ", g_rock_kind_own[0]);
 }
 static void set_plantable(int on) {
     for (int i = 0; i < NROCK; i++) g_kinds[g_rock_kind_idx[i]] = on ? g_tree_kind : g_rock_kind_own[i];
 }
-static int rock_index_fg(u16 id) { for (int i = 0; i < NROCK; i++) if (ROCK_FG[i] == id) return i; return -1; }
 static int is_rock_item(u16 id) { for (int i = 0; i < NROCK; i++) if (ROCK_ITEM[i] == id) return 1; return 0; }
 
 // ======== rocks on the island: one pass over the tiles, split into NSLICE slices of rows ========
 #define NSLICE 8
-#define MAX_TRACK 64
-typedef struct { u32 tile; u16 id; } RockTile;
-typedef struct { u64 store; u32 w, h; int n, over; RockTile r[MAX_TRACK]; } Scan;
 static struct { u64 holder, store, items; u32 w, h; int linear; s64 o0, dx, dy; vfn2 off; } g_walk;
 
 // The tile store of the island's item layer 0 and the object holding it, or 0 while there is none or it isn't ready.
@@ -293,7 +294,7 @@ static u64 layer_store(u64 *holder_out) {
 }
 // Starts a pass: the store's size and item array, and whether its offsets are linear in x and y (checked at the
 // corners and the middle; then the walk reads the grid straight, else it asks the store for each tile).
-static int pass_begin(Scan *s) {
+static int pass_begin(void) {
     u64 holder = 0, st = layer_store(&holder);
     if (!st) return 0;
     u64 f_w = vmethod(st, 3), f_h = vmethod(st, 4), f_off = vmethod(st, 5);
@@ -308,7 +309,6 @@ static int pass_begin(Scan *s) {
                  && (s64)off(st, w - 1, 0) == o0 + dx * (w - 1);
     g_walk.holder = holder; g_walk.store = st; g_walk.items = items; g_walk.w = w; g_walk.h = h;
     g_walk.o0 = o0; g_walk.dx = dx; g_walk.dy = dy; g_walk.off = off;
-    s->n = 0; s->over = 0; s->store = st; s->w = w; s->h = h;
     return 1;
 }
 // Before each later slice: still the same store and item array (a map change between slices ends the pass).
@@ -316,17 +316,14 @@ static int pass_still(void) {
     u64 holder = 0, st = layer_store(&holder);
     return st && holder == g_walk.holder && st == g_walk.store && rd64(st + STORE_ITEMS) == g_walk.items;
 }
-// Rows [y0, y1): appends the rocks (tile = y * w + x, in tile order) and returns how many it saw.
-static int walk_rows(Scan *s, u32 y0, u32 y1) {
+// Rows [y0, y1): how many rocks they hold.
+static int walk_rows(u32 y0, u32 y1) {
     int n = 0; u32 w = g_walk.w; u64 items = g_walk.items;
     for (u32 y = y0; y < y1; y++)
         for (u32 x = 0; x < w; x++) {
             s64 o = g_walk.linear ? g_walk.o0 + g_walk.dx * x + g_walk.dy * y : (s64)g_walk.off(g_walk.store, x, y);
             u16 id = *(volatile u16 *)(items + o);
-            if (id >= ROCK_FG_MIN && id <= ROCK_FG_MAX) {
-                if (s->n < MAX_TRACK) { s->r[s->n].tile = y * w + x; s->r[s->n].id = id; s->n++; } else s->over = 1;
-                n++;
-            }
+            n += id >= ROCK_FG_MIN && id <= ROCK_FG_MAX;
         }
     return n;
 }
@@ -344,7 +341,7 @@ static int local_player(void) {
     for (i = 0; i < 8; i++) if (player_there(i)) return i;
     return -1;
 }
-static int fruit_of(int idx) { u64 p = player_info(idx); return p ? (int)rd32(p + PI_FRUIT) : -1; }
+static int players_present(void) { int n = 0; for (int i = 0; i < 8; i++) n += player_there(i); return n; }
 typedef u64 (*player_data_fn)(u64 mgr, const u8 *pid, u32 one);
 // Player idx's item holder as the game picks it (0x2573a50), or the root's for idx -1; 0 if none.
 static u64 holder_of(int idx) {
@@ -382,10 +379,8 @@ static int game_day(void) {
     int d = days_from_civil(c.year, c.month, c.day) - days_from_civil(2020, 1, 1);
     return d >= 0 && d < 0x10000 ? d : -1;
 }
-// A given rock item carries STAMP_TAG << 16 | day in its u32 FreeParam (item +4); vanilla rock items have 0 there.
-#define STAMP_TAG 0x4d52   // "MR"
 
-// ======== giving and removing ========
+// ======== removing rock items ========
 typedef struct { u16 id; u8 sys, add; u32 free; } Item;
 // A region's gate, checked before any write: the game's write pattern is lock, change notice, write, unlock if locked.
 typedef struct { u64 lk, ul, nt, f_lk, f_ul, f_nt; } Gate;
@@ -407,60 +402,45 @@ static int gate_open(const Gate *g, u64 h, int reg, u64 size) {
 }
 static void gate_close(const Gate *g, int locked) { if (locked) ((vfn0)g->f_ul)(g->ul); }
 
-typedef u32 (*pocket_put_fn)(u64 pockets, const Item *it, u8 *page, u32 *slot, void *none);
-static int give_rock(int idx, u16 item, int day) {
-    u64 h = holder_of(idx);
-    u64 p0 = h ? rd64(h + H_POCKETS) : 0;
-    Gate g;
-    if (!p0 || !gate_of(h, H_POCKETS_GATE, &g)) return 0;
-    Item it = { item, 0, 0, day >= 0 ? ((u32)STAMP_TAG << 16) | (u32)day : 0 };
-    u8 page = 0xff; u32 slot = 0xffffffff;
-    int locked = gate_open(&g, h, H_POCKETS, POCKETS_SIZE);
-    int ok = (int)(((pocket_put_fn)(g_main + F_POCKET_PUT))(p0 + rd64(h + H_POCKETS + 8), &it, &page, &slot, 0) & 1);
-    gate_close(&g, locked);
-    return ok;
-}
-static int stale(const Item *it, int today) {
-    return is_rock_item(it->id) && (it->free >> 16) == STAMP_TAG && (int)(it->free & 0xffff) != today;
-}
-// Clears the stale stamped rock items among n slots at the region's base + first, inside the region's gate.
-// Only reads unless one is there. Returns how many.
-static int clear_stale(u64 h, int reg, int gate_off, u64 size, u64 first, u32 n, int today) {
+static int stale(const Item *it) { return is_rock_item(it->id); }
+// Clears the rock items among n slots at the region's base + first, inside the region's gate. Only reads unless one
+// is there. Returns how many.
+static int clear_stale(u64 h, int reg, int gate_off, u64 size, u64 first, u32 n) {
     u64 p0 = rd64(h + reg), p1 = rd64(h + reg + 8);
     if (!p0) return 0;
     u64 slots = p0 + p1 + first;
     int found = 0;
-    for (u32 i = 0; i < n; i++) found += stale((Item *)(slots + 8ull * i), today);
+    for (u32 i = 0; i < n; i++) found += stale((Item *)(slots + 8ull * i));
     Gate g;
     if (!found || !gate_of(h, gate_off, &g)) return 0;
     int locked = gate_open(&g, h, reg, size);
     int done = 0;
     for (u32 i = 0; i < n; i++) {
         Item *it = (Item *)(slots + 8ull * i);
-        if (stale(it, today)) { it->id = ITEM_EMPTY; it->sys = 0; it->add = 0; it->free = 0; done++; }
+        if (stale(it)) { it->id = ITEM_EMPTY; it->sys = 0; it->add = 0; it->free = 0; done++; }
     }
     gate_close(&g, locked);
     return done;
 }
-static int sweep_pockets(u64 h, int today) {
+static int sweep_pockets(u64 h) {
     u64 p0 = rd64(h + H_POCKETS);
     if (!p0) return 0;
     u64 b = p0 + rd64(h + H_POCKETS + 8);
     u32 n2 = rd32(b + POCKET2_COUNT), n1 = rd32(b + POCKET1_COUNT);
     if (n2 > POCKET_MAX) n2 = POCKET_MAX;
     if (n1 > POCKET_MAX) n1 = POCKET_MAX;
-    return clear_stale(h, H_POCKETS, H_POCKETS_GATE, POCKETS_SIZE, 0, n2, today)
-         + clear_stale(h, H_POCKETS, H_POCKETS_GATE, POCKETS_SIZE, POCKET1_SLOTS, n1, today);
+    return clear_stale(h, H_POCKETS, H_POCKETS_GATE, POCKETS_SIZE, 0, n2)
+         + clear_stale(h, H_POCKETS, H_POCKETS_GATE, POCKETS_SIZE, POCKET1_SLOTS, n1);
 }
-static int sweep_storage(u64 h, int today) {
+static int sweep_storage(u64 h) {
     u64 p0 = rd64(h + H_STORAGE);
     if (!p0) return 0;
     u32 n = rd32(p0 + rd64(h + H_STORAGE + 8) + STORAGE_COUNT);
     if (n > STORAGE_MAX) n = STORAGE_MAX;
-    return clear_stale(h, H_STORAGE, H_STORAGE_GATE, STORAGE_SIZE, 0, n, today);
+    return clear_stale(h, H_STORAGE, H_STORAGE_GATE, STORAGE_SIZE, 0, n);
 }
-// Every player's pockets and home storage (each holder once): remove rock items stamped before today.
-static void sweep_all(int today) {
+// Every player's pockets and home storage (each holder once): remove every rock item.
+static void sweep_all(void) {
     u64 seen[9]; int ns = 0;
     for (int i = -1; i < 8; i++) {
         u64 h = holder_of(i);
@@ -468,7 +448,7 @@ static void sweep_all(int today) {
         int dup = 0; for (int k = 0; k < ns; k++) if (seen[k] == h) dup = 1;
         if (dup) continue;
         seen[ns++] = h;
-        int got = sweep_pockets(h, today) + sweep_storage(h, today);
+        int got = sweep_pockets(h) + sweep_storage(h);
         if (got) log2("day change: rock items removed ", (u64)got, " player ", (u64)(s64)i);
     }
 }
@@ -496,69 +476,28 @@ static void cost_minute(u64 now) {
     cost_line("slice", &c_slice); cost_line("pass", &c_pass); cost_line("sweep", &c_sweep);
 }
 
-// ======== probe (test only, ini `probe = 1`): log-only, writes nothing in the game ========
-// Finds the values the own-island / alone / shovel gate will read (round R11a). Once a second it logs the place
-// candidates and the 8 present bytes when they change, and diffs four blocks word by word, logging a word that
-// changes after at least PROBE_QUIET quiet probes (a counter that ticks every probe goes silent after its first line).
-#define GOT_SESSION       0x4ab27d0   // [[main+this]] + 0x476: u8, below 2 = single-player path in 0x2482d8c (candidate)
-#define FIELDS_PLACE      0x200       // u32 in the fields object: 0 = a main island field? (0x21e5120, 0x845c80)
-#define PROBE_QUIET 8
-typedef struct { const char *name; u32 len; } ProbeBlk;
-static const ProbeBlk PB[4] = { { "fields", 0x300 }, { "info", PI_STRIDE }, { "mgr", 0x740 }, { "sess", 0x100 } };
-#define PROBE_WORDS ((0x300 + PI_STRIDE + 0x740 + 0x100) / 4)
-static u32 g_pv[PROBE_WORDS]; static u8 g_page[PROBE_WORDS];
-static u64 g_pbase[4];
-static u64 g_place_last = ~0ull, g_there_last = ~0ull;
-static u32 g_probe_n;
-static void probe_bases(u64 *b) {
-    u64 fields = rd64(rd64(g_main + GOT_FIELDS));
-    int idx = *(volatile u8 *)(g_main + G_MAIN_PID); if (idx >= 8) idx = 0;
-    u64 mgr = rd64(g_main + G_PLAYER_MGR), sess = rd64(rd64(g_main + GOT_SESSION));
-    b[0] = fields; b[1] = player_info(idx); b[2] = mgr ? mgr + 0x20 + (u64)idx * 0x740 : 0; b[3] = sess ? sess + 0x400 : 0;
+// ======== the dig-up gate: one byte in main's bss slack that the IPS trampoline reads ========
+static int g_ips;                 // 1 once every IPS word was found in main
+static u64 g_gate_key = ~0ull;
+static int ips_there(void) {
+    for (int i = 0; i < IPS_N; i++) if (rd32(g_main + IPS_W[i].off) != IPS_W[i].word) return 0;
+    return 1;
 }
-static void probe(void) {
-    g_probe_n++;
+static void gate_set(int on) { if (g_ips) *(volatile u8 *)(g_main + GATE_OFF) = (u8)(on != 0); }
+// Each tick: own island (fields+0x200 == 0, with a field loaded) and exactly one player present. The game itself checks
+// the shovel (the trampoline is on the shovel's tile check only) and the fruit power (the branch it replaces).
+static void gate_update(void) {
     u64 fields = rd64(rd64(g_main + GOT_FIELDS));
-    u64 place = fields ? ((u64)rd32(fields + FIELDS_PLACE) << 48) ^ rd64(fields + FIELDS_MAIN) : ~1ull;
-    if (place != g_place_last || (g_probe_n & 63) == 0) {
-        g_place_last = place;
-        log2("probe place fields+0x200 ", fields ? rd32(fields + FIELDS_PLACE) : 0xdead, " map ", fields ? rd64(fields + FIELDS_MAIN) : 0);
-    }
-    u64 info = rd64(g_main + G_PLAYER_INFO), sess = rd64(rd64(g_main + GOT_SESSION));
-    u64 there = 0;
-    for (int i = 0; i < 8 && info; i++) {
-        u64 p = info + (u64)i * PI_STRIDE;
-        there |= (u64)(*(volatile u8 *)(p + PI_VALID_A) ? 1 : 0) << i | (u64)(*(volatile u8 *)(p + PI_VALID_B) ? 1 : 0) << (8 + i);
-    }
-    there |= (u64)(sess ? *(volatile u8 *)(sess + 0x476) : 0xff) << 16;
-    if (there != g_there_last) {
-        g_there_last = there;
-        log2("probe there 13d4 bits ", there & 0xff, " 13d6 bits ", (there >> 8) & 0xff);
-        log2("probe sess+0x476 ", (there >> 16) & 0xff, " pid byte ", *(volatile u8 *)(g_main + G_MAIN_PID));
-    }
-    u64 b[4]; probe_bases(b);
-    u32 w = 0; int lines = 0;
-    for (int k = 0; k < 4; k++) {
-        u32 n = PB[k].len / 4;
-        if (b[k] != g_pbase[k]) {   // a new block (load, flight): take it as the new baseline
-            log2("probe block moved ", (u64)k, " to ", b[k]);
-            g_pbase[k] = b[k];
-            for (u32 i = 0; i < n; i++) { g_pv[w + i] = b[k] ? rd32(b[k] + 4ull * i) : 0; g_page[w + i] = 0; }
-            w += n; continue;
-        }
-        for (u32 i = 0; i < n && b[k]; i++) {
-            u32 v = rd32(b[k] + 4ull * i);
-            if (v != g_pv[w + i]) {
-                if (g_page[w + i] >= PROBE_QUIET && lines < 24) {
-                    char buf[160]; char *p = put_s(buf, "[movable-rocks] probe diff "); p = put_s(p, PB[k].name);
-                    p = put_s(p, "+"); p = put_x(p, 4ull * i); p = put_s(p, " "); p = put_x(p, g_pv[w + i]);
-                    p = put_s(p, " -> "); p = put_x(p, v); *p = 0; dbg(buf); lines++;
-                }
-                g_pv[w + i] = v; g_page[w + i] = 0;
-            } else if (g_page[w + i] < 255) g_page[w + i]++;
-        }
-        w += n;
-    }
+    u32 place = fields ? rd32(fields + FIELDS_PLACE) : 0xdead;
+    int present = players_present();
+    int on = fields && place == 0 && present == 1;
+    u64 key = (u64)place << 16 | (u64)(present & 0xff) << 8 | (u64)on;
+    if (key == g_gate_key) return;
+    int first = g_gate_key == ~0ull, was = (int)(g_gate_key & 1);
+    if (first || on != was) gate_set(on);
+    if (first || on != was || cfg_debug) log2("dig-up gate ", (u64)on, " place ", place);
+    if (cfg_debug) log2("players present ", (u64)present, " ips ", (u64)g_ips);
+    g_gate_key = key;
 }
 
 // ======== the per-frame hook ========
@@ -566,77 +505,30 @@ typedef u64 (*npad_fn)(void *, s64, const void *);
 static npad_fn g_npad_orig;
 static int g_state;           // 0 waiting for the tables, 1 running, -1 off
 static u32 g_calls, g_busy, g_fails, g_scans, g_setup_wait;
-static int g_plantable = -1, g_rocks = -2;
-static Scan g_prev, g_now;
+static int g_plantable = -1, g_rocks = -2, g_pocket_rocks = -1;
 static int g_prev_ok, g_slice, g_pass_n, g_pass_wait;
-#define MAX_PEND 8
-#define PEND_SCANS 6              // a vanished rock and a fruit drop pair up within this many passes (about 3 s)
-static struct { u16 id; u32 tile, when; } g_pend[MAX_PEND];
-static int g_npend;
-static int g_credits; static u32 g_credit_when;
-static int g_fruit_idx = -2, g_fruit = -1;
 static int g_day = -2, g_thread_logged;
 
-static void forget_breaks(void) { g_npend = 0; g_credits = 0; }
-
-// Rocks on the previous pass that are gone now (same map): breaks waiting for a fruit drop.
-static void find_breaks(void) {
-    if (!g_prev_ok || g_prev.store != g_now.store || g_prev.w != g_now.w || g_prev.h != g_now.h) return;
-    int j = 0;
-    for (int i = 0; i < g_prev.n; i++) {
-        u32 t = g_prev.r[i].tile;
-        while (j < g_now.n && g_now.r[j].tile < t) j++;
-        if (j < g_now.n && g_now.r[j].tile == t) continue;
-        // Over MAX_TRACK rocks now: only the lowest tiles are listed, so a rock past the last listed tile may be there.
-        if (g_now.over && g_now.n && t > g_now.r[g_now.n - 1].tile) continue;
-        if (g_npend < MAX_PEND) {
-            g_pend[g_npend].id = g_prev.r[i].id; g_pend[g_npend].tile = t; g_pend[g_npend].when = g_scans; g_npend++;
-        }
-        DLOG("rock tile gone ", t, " id ", g_prev.r[i].id);
-    }
-}
-static void track_fruit(void) {
-    int idx = local_player(), f = idx >= 0 ? fruit_of(idx) : -1;
-    if (idx != g_fruit_idx) { log2("local player ", (u64)(s64)idx, " fruit ", (u64)(s64)f); g_fruit_idx = idx; g_fruit = f; return; }
-    if (f >= 0 && g_fruit >= 0 && f < g_fruit) {
-        g_credits += g_fruit - f; g_credit_when = g_scans;
-        DLOG("fruit power dropped to ", (u64)f, " credits ", (u64)g_credits);
-    } else if (f != g_fruit) DLOG("fruit power ", (u64)(s64)f, 0, 0);
-    g_fruit = f;
-}
-static void match_breaks(void) {
-    while (g_credits > 0 && g_npend > 0) {
-        int idx = g_fruit_idx; u16 fg = g_pend[0].id; u32 tile = g_pend[0].tile;
-        for (int k = 1; k < g_npend; k++) g_pend[k - 1] = g_pend[k];
-        g_npend--; g_credits--;
-        int ri = rock_index_fg(fg);
-        if (ri < 0 || idx < 0) continue;
-        if (!main_thread_ok()) { log2("not the main thread: no pick-up of tile ", tile, "", 0); continue; }
-        int day = game_day();
-        if (give_rock(idx, ROCK_ITEM[ri], day)) log2("picked up item ", ROCK_ITEM[ri], " from tile ", tile);
-        else log2("pockets full or add refused: rock lost, item ", ROCK_ITEM[ri], " tile ", tile);
-        if (day < 0) dbg("[movable-rocks] no game day: the item is not stamped and will not vanish");
-    }
-    // Unpaired for too long: a rock gone without fruit (not a vanilla break), or fruit used on something else.
-    while (g_npend > 0 && g_scans - g_pend[0].when > PEND_SCANS) {
-        DLOG("rock gone with no fruit drop: no item, tile ", g_pend[0].tile, "", 0);
-        for (int k = 1; k < g_npend; k++) g_pend[k - 1] = g_pend[k];
-        g_npend--;
-    }
-    if (g_credits && g_scans - g_credit_when > PEND_SCANS) g_credits = 0;
+// Debug only: rock items in the local player's pockets, logged when the count changes (a dig adds one).
+static void count_pocket_rocks(void) {
+    int idx = local_player();
+    u64 h = idx >= 0 ? holder_of(idx) : 0, p0 = h ? rd64(h + H_POCKETS) : 0;
+    if (!p0) return;
+    u64 b = p0 + rd64(h + H_POCKETS + 8);
+    u32 n2 = rd32(b + POCKET2_COUNT), n1 = rd32(b + POCKET1_COUNT);
+    if (n2 > POCKET_MAX) n2 = POCKET_MAX;
+    if (n1 > POCKET_MAX) n1 = POCKET_MAX;
+    int n = 0; u16 last = 0;
+    for (u32 i = 0; i < n2; i++) { u16 id = *(volatile u16 *)(b + 8ull * i); if (is_rock_item(id)) { n++; last = id; } }
+    for (u32 i = 0; i < n1; i++) { u16 id = *(volatile u16 *)(b + POCKET1_SLOTS + 8ull * i); if (is_rock_item(id)) { n++; last = id; } }
+    if (n != g_pocket_rocks) { log2("rock items in the pockets ", (u64)n, " item ", last); g_pocket_rocks = n; }
 }
 
-// After each whole pass (n rocks, or -1 with no island): breaks, the cap, the day change.
+// After each whole pass (n rocks, or -1 with no island): the cap, the day change.
 static void pass_end(int n) {
     g_scans++;
     int loaded = n >= 0 && !g_prev_ok;
-    if (n < 0) { g_prev_ok = 0; forget_breaks(); }
-    else {
-        find_breaks();
-        track_fruit();
-        match_breaks();
-        g_prev = g_now; g_prev_ok = 1;
-    }
+    g_prev_ok = n >= 0;
     // B4: the cap is checked after every pass, so a plant at the cap - 1 turns Plant off within half a second.
     static int seen_max;
     if (n > seen_max) { seen_max = n; if (!cfg_max_rocks) DLOG("most rocks seen ", (u64)n, "", 0); }
@@ -645,38 +537,35 @@ static void pass_end(int n) {
     if (on != g_plantable) { set_plantable(on); g_plantable = on; log2("plantable ", (u64)on, " cap ", (u64)cap); }
     if (n != g_rocks) { g_rocks = n; DLOG("rocks ", (u64)(s64)n, 0, 0); }
     if (n < 0 || !main_thread_ok()) return;
-    // Day change: the day is read on each island load and every 16 passes (about 8 s); a new day (or a load) sweeps
-    // every holder. In between, the local player's pockets (40 slots) are checked each pass, which catches a stale
-    // rock picked up from the ground.
+    if (cfg_debug) count_pocket_rocks();
+    // Day change: the day is read on each island load and every 16 passes (about 8 s). A day other than the last one
+    // seen sweeps every holder; the first day seen only sets it, so a reload on the same day keeps the rock items.
     if (loaded || (g_scans & 15) == 0) {
         int d = game_day();
-        if (loaded || d != g_day) {
+        if (d >= 0 && d != g_day) {
             DLOG("game day ", (u64)(s64)d, " was ", (u64)(s64)g_day);
-            g_day = d;
-            if (d >= 0) {
+            if (g_day >= 0) {
                 u64 t0 = t_now();
-                sweep_all(d);
+                sweep_all();
                 if (cfg_debug) cost_add(&c_sweep, t_now() - t0);
             }
-            return;
+            g_day = d;
         }
-    }
-    if (g_day >= 0 && g_fruit_idx >= 0) {
-        u64 h = holder_of(g_fruit_idx);
-        int got = h ? sweep_pockets(h, g_day) : 0;
-        if (got) log2("stale rock items removed from the pockets: ", (u64)got, "", 0);
     }
 }
 // One slice of the pass: the first slice starts it, each slice walks NSLICE-th of the rows, the last ends it.
 static void step(void) {
     if (g_slice == 0) {
-        if (!tables_same()) { dbg("[movable-rocks] game tables moved (reloaded): off, no more writes"); g_state = -1; return; }
+        if (!tables_same()) {
+            dbg("[movable-rocks] game tables moved (reloaded): off, no more writes");
+            gate_set(0); g_state = -1; return;
+        }
         if (g_pass_wait) { g_pass_wait--; return; }
-        if (!pass_begin(&g_now)) { pass_end(-1); g_pass_wait = NSLICE - 1; return; }   // no island: once a pass
+        if (!pass_begin()) { pass_end(-1); g_pass_wait = NSLICE - 1; return; }   // no island: once a pass
         g_pass_n = 0;
     } else if (!pass_still()) { g_slice = 0; pass_end(-1); return; }
     u32 h = g_walk.h, y0 = h * (u32)g_slice / NSLICE, y1 = h * (u32)(g_slice + 1) / NSLICE;
-    g_pass_n += walk_rows(&g_now, y0, y1);
+    g_pass_n += walk_rows(y0, y1);
     if (++g_slice == NSLICE) { g_slice = 0; pass_end(g_pass_n); }
 }
 static NOINLINE void tick(void) {
@@ -696,21 +585,23 @@ static NOINLINE void tick(void) {
                 if (g_fails) log2("tables fine after failed checks: ", g_fails, "", 0);
                 read_ini();
                 log2("enabled ", (u64)cfg_enabled, " max_rocks ", (u64)cfg_max_rocks);
-                if (cfg_debug) dbg("[movable-rocks] debug 1: per-pass lines and cost per minute");
+                if (cfg_debug) dbg("[movable-rocks] debug 1: per-pass lines, gate inputs, pocket rocks, cost per minute");
                 if (cfg_any_thread) dbg("[movable-rocks] test: any_thread 1, pockets change from any thread");
                 if (!cfg_enabled) { dbg("[movable-rocks] off by ini"); g_state = -1; }
-                else if (cfg_probe) { dbg("[movable-rocks] probe 1: log only, no row patch, no give, no sweep"); g_state = 2; }
-                else { patch_rows(); g_state = 1; }
+                else {
+                    g_ips = ips_there();
+                    if (!g_ips) dbg("[movable-rocks] IPS not in main: no dig-up (plant and the day sweep still run)");
+                    patch_rows(); g_state = 1;
+                }
             }
         }
-    } else if (g_state == 2) {
-        if ((g_calls & 31) == 0) probe();   // tick runs every 2nd hook call: a probe every 32 calls, about once a second
     } else if (g_state == 1) {
         if (!g_thread_logged) {
             g_thread_logged = 1;
             log2("hook thread ", (u64)_ZN2nn2os16GetCurrentThreadEv(), " init thread ", (u64)g_init_thread);
         }
         int first = g_slice == 0;
+        gate_update();
         step();
         if (cfg_debug) {
             u64 t1 = t_now(), dt = t1 - t0;
@@ -723,6 +614,7 @@ static NOINLINE void tick(void) {
     }
     __atomic_store_n(&g_busy, 0, __ATOMIC_RELEASE);
 }
+
 // Called several times a frame. With nothing due (every other call, or the module off) it is a counter and a return.
 static u64 npad_hook(void *states, s64 count, const void *id) {
     u64 r = g_npad_orig(states, count, id);
