@@ -421,3 +421,12 @@ README that a carried rock vanishes at the day change.
   (list the other readers first); shovel-only tool gate (axe stays vanilla); restore at fruit 0 / leave / join /
   before save; R11c logs the converted item, ship only on exactly one item + hole + count -1; day stamp under the live
   gate, one write, match the tree flow on full pockets. Verbatim: notes folder movable-rocks-lead3-ok-route1.md.
+
+## Successor 6 (movable-rocks-6, Nov 30, from about 4:10 PM): own-island check + kind readers (static)
+- Archived movable-rocks-5. Two sonnet workers, both partial. Notes in the lead 3 folder: movable-rocks-6-addendum.md
+  (sent to lead 3 about 4:45 PM), -own-island.md, -kind-readers.md.
+- No narrower lever than the field kind: the shovel's dig vs hit is 0x21f7c24 by kind (trees {1,3,5,7,9,0xa,0x20} ->
+  5 dig, rock 0x2e -> 0xc hit). Minimal swap = kind + DigItem per rock row; 860 kind readers (75 test 0x2e, 58 tree).
+  Proposed: swap only while own island + alone + fruit > 0 + shovel in hand. Held-tool read not found.
+- Own island: candidate u32 [[main+0x4ab27a8]]+0x200 == 0 (unproven); alone = 8 slots' u8 +0x13d4 count == 1.
+  Asked lead 3 for a log-only round R11a (home, mystery island, home) before the swap build. Waiting for the OK.
