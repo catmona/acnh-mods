@@ -123,3 +123,8 @@ holds its vanilla words first; `--peanuts-tables` also checks them against Peanu
 and bindings. The selftest runs the hook in an emulator (unicorn) against a fake player. Needs `keystone-engine`,
 `unicorn` and `lz4`. The decompressed main is the game's code: bring your own, never commit it. Release builds go in
 this repo's Releases, not in git.
+
+`--wand` builds a test `subsdk7` (version `0.6-wand-test`) that also posts the magic wand's spin and sparkle
+animation events after a put-on, to see whether the game plays them outside the wand's own action. It is a build
+flag, not a setting: release builds hold no wand code, so there is no settings file to read and nothing to switch
+on by mistake.
