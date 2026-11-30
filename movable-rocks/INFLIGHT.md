@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 2:45 AM)
+# Movable rocks - in flight (Nov 30, 2026, 2:25 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Nothing committed yet.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -16,10 +16,12 @@ and work/bcsv (bcsv.py parser, fg2.py, ip2.py `py -I ip2.py x <ids>`, ip3.py `<r
 - Don't start a new direction that needs the owner. Stop every background process when finished.
 - Thor wireless adb: `adb connect 192.168.1.53:33467`. Take the lock for every device round and release it between rounds
   (outfit-swap and a QoL auto swim test also use the Thor tonight). Leave the Thor on the launcher or asleep, never in game.
-- Any mod set change makes Peanuts rebuild the pack, which wipes the owner's two 60 fps hand patches. Read
-  C:/Users/goldy/.claude/projects/C--Users-goldy-personal-acnh-qol-peanuts/memory/thor-60fps-hand-patch.md before the
-  first install. Each round: record the mod list (order, enabled), frame cap and cheats; test; restore exactly that state
-  and redo the hand patches before releasing the lock. Update that note's pack folder name if it changes.
+- Each round: record the mod list (order, enabled), frame cap and cheats; test; restore exactly that state before
+  releasing the lock. Correction from the lead (2:26 AM): the current pack mod-aad0d663a37f has neither 60 fps hand
+  patch and ACNH's cap is Game owned, so restore what you find and don't add the hand patches; a 60 fps test needs the
+  xmod copy (memory note thor-60fps-hand-patch) for that test only. Mods & Cheats > Add makes a separate mod. The pack
+  builds at first Play (4+ min): wait with Monitor for pack.tsv in the new pack folder. Pristine QoL folder on the
+  Thor: /sdcard/Download/swimtest-backup.
 - Vanilla romfs: look on the Thor (where Peanuts points for the ACNH game file; packs folder
   /sdcard/Android/data/dev.nxnative.android.peanuts/files/packs/ for an extracted base romfs). Pull only the needed bcsvs
   into the gitignored work/ folder, read only, never commit. If none: note it for the morning and work from memory dumps.
@@ -73,7 +75,7 @@ to them). Module: DT_INIT finds main by the import minus 0x320, checks "FgMainPa
 wraps the GetNpadStates GOT slot main+0x4ae1260; every 16th call it checks the tables (row sizes, ids), reads
 content:/movable-rocks.ini, patches the 5 rock rows, sets the 5 items' kind cache to the tree kind (copied from
 PltOak4 2799).
-Rock count (Nov 30, 2:45 AM, built not yet run): from the game's tile read 0x195033c -> 0x11e4f58. fields =
+Rock count (Nov 30, 2:25 AM, built not yet run): from the game's tile read 0x195033c -> 0x11e4f58. fields =
 [[main+0x4ab27a8]], main field map [fields+0x1f8] (0x30 + 0x39*8: the slot after a 57-map array, used for index 0),
 layer 0 [map+0xd0] (layers at +0xc8 + i*16, ptr at +8), holder object at layer+0x28 (vt[0] store, vt[2] ready),
 store vt[3] width, vt[4] height, vt[5](x,y) byte offset into [store+8], 8-byte items. 0x112c1e0 compares tile ids
