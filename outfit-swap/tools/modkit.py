@@ -216,5 +216,6 @@ def check_main(img, hooks, changed=(), avoid=()):
 def zipfile_bytes(entries):
     bio = io.BytesIO()
     with zipfile.ZipFile(bio, 'w', zipfile.ZIP_STORED) as z:
-        for name, data in entries: z.writestr(name, data)
+        for name, data in entries:      # a fixed date, so the same build gives the same zip
+            z.writestr(zipfile.ZipInfo(name, date_time=(2020, 3, 20, 0, 0, 0)), data)
     return bio.getvalue()
