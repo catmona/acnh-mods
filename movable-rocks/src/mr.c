@@ -158,8 +158,60 @@ static void patch_rows(void) {
     log2("rock rows patched; tree kind ", g_tree_kind, " rock item kind ", g_rock_kind_own[0]);
 }
 
-// Rocks on the island now, or -1 while unknown (planting is then allowed). Not wired yet: see INFLIGHT.md.
-static int field_rock_count(void) { return -1; }
+// ---- rocks on the island ----
+// The game's own tile read (0x195033c -> 0x11e4f58): fields = [[main+GOT_FIELDS]]; the main field's map is at
+// fields+0x1f8; its item layers are at map+0xc8+layer*16 (pointer at +8). A layer holds at +0x28 an object whose
+// vt[0] gives the tile store and vt[2] says whether it is ready. The store's vt[3] is the width, vt[4] the height,
+// vt[5](x, y) a byte offset into the items at [store+8], 8 bytes each, u16 id first.
+#define GOT_FIELDS        0x4ab27a8
+#define FIELDS_MAIN       0x1f8
+#define MAP_LAYER0        0xd0
+#define LAYER_HOLDER      0x28
+#define MAIN_TEXT_END     0x3f07000
+#define MAIN_END          0x5a05a18
+
+typedef u64 (*vfn0)(u64);
+typedef u64 (*vfn2)(u64, u32, u32);
+static int in_main(u64 a, u64 lo, u64 hi) { return a >= g_main + lo && a < g_main + hi; }
+// The method in vtable slot `slot` of obj, or 0 unless the vtable is in main's data and the method in main's code.
+static u64 vmethod(u64 obj, int slot) {
+    u64 vt = rd64(obj);
+    if (!in_main(vt, MAIN_TEXT_END, MAIN_END)) return 0;
+    u64 f = rd64(vt + 8ull * slot);
+    return in_main(f, 0, MAIN_TEXT_END) ? f : 0;
+}
+
+// Rocks on the island now, or -1 while unknown (no island loaded; planting is then allowed).
+static int field_rock_count(void) {
+    u64 g = rd64(g_main + GOT_FIELDS); if (!g) return -1;
+    u64 fields = rd64(g); if (!fields) return -1;
+    u64 map = rd64(fields + FIELDS_MAIN); if (!map) return -1;
+    u64 layer = rd64(map + MAP_LAYER0); if (!layer) return -1;
+    u64 holder = layer + LAYER_HOLDER;
+    u64 f_store = vmethod(holder, 0), f_ready = vmethod(holder, 2);
+    if (!f_store || !f_ready || !(((vfn0)f_ready)(holder) & 1)) return -1;
+    u64 st = ((vfn0)f_store)(holder); if (!st) return -1;
+    u64 f_w = vmethod(st, 3), f_h = vmethod(st, 4), f_off = vmethod(st, 5);
+    if (!f_w || !f_h || !f_off) return -1;
+    u32 w = (u32)((vfn0)f_w)(st), h = (u32)((vfn0)f_h)(st);
+    u64 items = rd64(st + 8);
+    if (!w || !h || w > 2048 || h > 2048 || !items) return -1;
+    vfn2 off = (vfn2)f_off;
+    // The store is a plain grid: read it straight when the offsets are linear in x and y (checked at the corners and
+    // the middle), else ask the store for each tile.
+    s64 o0 = (s64)off(st, 0, 0), dx = (s64)off(st, 1 % w, 0) - o0, dy = (s64)off(st, 0, 1 % h) - o0;
+    int linear = (s64)off(st, w - 1, h - 1) == o0 + dx * (w - 1) + dy * (h - 1)
+              && (s64)off(st, w / 2, h / 3) == o0 + dx * (w / 2) + dy * (h / 3)
+              && (s64)off(st, w - 1, 0) == o0 + dx * (w - 1);
+    int n = 0;
+    for (u32 y = 0; y < h; y++)
+        for (u32 x = 0; x < w; x++) {
+            s64 o = linear ? o0 + dx * x + dy * y : (s64)off(st, x, y);
+            u16 id = *(volatile u16 *)(items + o);
+            if (id >= 0xeb12 && id <= 0xeb16) n++;   // StoneA-E
+        }
+    return n;
+}
 
 static void set_plantable(int on) {
     for (int i = 0; i < NROCK; i++) g_kinds[g_rock_kind_idx[i]] = on ? g_tree_kind : g_rock_kind_own[i];
@@ -170,7 +222,7 @@ typedef u64 (*npad_fn)(void *, s64, const void *);
 static npad_fn g_npad_orig;
 static int g_state;           // 0 waiting for the tables, 1 running, -1 off
 static u32 g_calls, g_busy;
-static int g_plantable = -1;
+static int g_plantable = -1, g_rocks = -2;
 
 static NOINLINE void tick(void) {
     if (g_state < 0 || (++g_calls & 15)) return;
@@ -185,10 +237,14 @@ static NOINLINE void tick(void) {
             else { patch_rows(); g_state = 1; }
         }
     }
-    if (g_state == 1) {
+    if (g_state == 1 && (g_calls & 63) == 0) {   // about once a second
         int n = field_rock_count();
         int on = n < 0 || n < cfg_max_rocks;
-        if (on != g_plantable) { set_plantable(on); g_plantable = on; log2("plantable ", (u64)on, " rocks ", (u64)(s64)n); }
+        if (on != g_plantable || n != g_rocks) {
+            if (on != g_plantable) set_plantable(on);
+            g_plantable = on; g_rocks = n;
+            log2("plantable ", (u64)on, " rocks ", (u64)(s64)n);
+        }
     }
     __atomic_store_n(&g_busy, 0, __ATOMIC_RELEASE);
 }

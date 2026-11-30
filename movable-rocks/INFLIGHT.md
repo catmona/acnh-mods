@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 2:25 AM)
+# Movable rocks - in flight (Nov 30, 2026, 2:45 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Nothing committed yet.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -72,12 +72,17 @@ and nn::fs Open/GetFileSize/Read/Close; nothing exported (memcpy, memset, mr_ini
 to them). Module: DT_INIT finds main by the import minus 0x320, checks "FgMainParam.bcsv" at main+0x3f86dea,
 wraps the GetNpadStates GOT slot main+0x4ae1260; every 16th call it checks the tables (row sizes, ids), reads
 content:/movable-rocks.ini, patches the 5 rock rows, sets the 5 items' kind cache to the tree kind (copied from
-PltOak4 2799). Rock count for the cap is a stub (-1, always plantable) until the field count is found.
+PltOak4 2799).
+Rock count (Nov 30, 2:45 AM, built not yet run): from the game's tile read 0x195033c -> 0x11e4f58. fields =
+[[main+0x4ab27a8]], main field map [fields+0x1f8] (0x30 + 0x39*8: the slot after a 57-map array, used for index 0),
+layer 0 [map+0xd0] (layers at +0xc8 + i*16, ptr at +8), holder object at layer+0x28 (vt[0] store, vt[2] ready),
+store vt[3] width, vt[4] height, vt[5](x,y) byte offset into [store+8], 8-byte items. 0x112c1e0 compares tile ids
+with 0xeb12-0xeb16, so rocks are those ids in layer 0 (extension tiles are 0xfffd). Module counts once a second,
+vtables checked inside main, -1 while no field. Build to another folder with MR_OUT=<dir> py tools/build.py.
 
 ## Spike (Nov 30, 2:20 AM on): a sonnet worker runs one Thor round with the module (60 fps and Game owned, dig and
 plant, shots in C:/Users/goldy/acnh-mods-test/shots/), waiting on the lock (held by swimtest at 2:22 AM).
 
 ## Next
 1. Device result from the spike round.
-2. Field rock count for the cap (static RE: target query 0x21f6fe0 -> 0x15f36e0, the daily rock spawner, or the
-   save base pointer), then README, QoL-off test, final Thor test with shots, commit by path.
+2. Device test of the rock count (log "plantable .. rocks .."), then README, QoL-off test, final Thor test with shots, commit by path.

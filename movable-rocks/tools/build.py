@@ -11,7 +11,7 @@ from elftools.elf.elffile import ELFFile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SRC = os.path.join(ROOT, 'src')
-OUT = os.path.join(ROOT, 'out')
+OUT = os.environ.get('MR_OUT') or os.path.join(ROOT, 'out')   # MR_OUT: build elsewhere, e.g. while a test uses out/
 TITLE = '01006F8002326000'
 ZIG = [sys.executable, '-m', 'ziglang']
 CFLAGS = ['-target', 'aarch64-freestanding-none', '-mcpu=cortex_a57', '-fPIC', '-Os', '-ffreestanding',
