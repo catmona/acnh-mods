@@ -101,6 +101,7 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
 - Round 3 (not run): the 16 KB build is built (out/movable-rocks.zip, commit 27cf218); the session retired before it.
 
 ## Next (handoff, Nov 30 3:35 AM; the predecessor session retired after its third compaction)
+Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md (the lead also keeps it in acnh-mods/HANDOFF.md, "Ready prompt: movable rocks successor").
 1. Thor round 3 through a sonnet worker: `py tools/build.py`, take the lock (`thor.py lock --who movable-rocks --wait 150`
    in the background, then start the worker), then:
    - record the state (mods, cap, packs, env file, save md5s against save-backup-0301; back up fresh if they differ);
