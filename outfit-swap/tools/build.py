@@ -219,6 +219,9 @@ PROBE_HOOKS = [
     Hook('OutfitItems', 0x23232e0, 'sub sp, sp, #0xb0', (0x23dcaa4, 0x23e13a4, 0x23e8744), 'oci'),
     # wear or pocket one item: (player info, Item*, 1, -1)
     Hook('WearItem', 0x2371f38, 'sub sp, sp, #0x70', (0x2405e84, 0x24068c4, 0x240c3d4), 'wear'),
+    # RingMenuToolsPage vtable (main+0x4a0c938) slots 25 and 77, its own methods: which one runs per frame
+    Hook('RingPage25', 0x30e21b0, 'sub sp, sp, #0xd0', (0x3002454, 0x30055f4, 0x3005664), 'rg25'),
+    Hook('RingPage77', 0x30e253c, 'sub sp, sp, #0x100', (0x3005e44, 0x3006b34, 0x30084c4), 'rg77'),
 ]
 
 
@@ -248,7 +251,55 @@ def probe_handlers():
     h.bytes_at('x23', 8)
     h('wr_noit:').flush()
     hs.append(h)
+    hs += [ring_probe('rg25'), ring_probe('rg77')]
     return hs
+
+
+# main offsets the ring probe reads (3.0.3)
+PLT_NPAD_FULLKEY = 0x3f05550      # nn::hid::GetNpadStates(NpadFullKeyState*, int, const u32&)
+PLT_NPAD_HANDHELD = 0x3f05580     # nn::hid::GetNpadStates(NpadHandheldState*, int, const u32&)
+GOT_GAME = 0x4ab3960              # -> the game object; its pad object pointer is at +0xf5b20 (u16 buttons at +8)
+FLAG_CHECK = 0x264bce0            # (const u8* player index, const {vtbl, char*}* name) -> w0 != 0 when set
+GOT_NAMEKEY_VT = 0x4ab2020        # [this] + 0x10 is the name key's vtable
+STR_MARINESUIT = 0x3fab0e4        # "HasGottenMarinesuit" in main's ro
+LOCAL_PLAYER = 0x538e168          # u8: the local player's index
+
+
+def npad_call(h, plt, npad_id, out):
+    """Buttons (u64) of one npad into callee-saved `out`. Uses sp+0x3c0..0x3fc of the handler's buffer."""
+    return h(f'add x0, sp, #0x3c0', 'str xzr, [x0, #8]', f'mov w9, #{npad_id:#x}', 'str w9, [sp, #0x3f8]',
+             'mov w1, #1', 'add x2, sp, #0x3f8', mov_imm('x9', plt), 'add x9, x22, x9', 'blr x9',
+             f'ldr {out}, [sp, #0x3c8]')
+
+
+def ring_probe(name):
+    """A tool ring page method: count calls; log every npad button change and every 64th call with the game pad
+    object, the HasGottenMarinesuit flag and the caller."""
+    cnt, last = M.var(f'{name}_n', 8, bss=True) or f'{name}_n', f'{name}_last'
+    M.var(last, 8, bss=True)
+    h = H(name)
+    h(addr('x9', M.a(cnt)), 'ldr x10, [x9]', 'add x10, x10, #1', 'str x10, [x9]', 'mov x26, x10')
+    npad_call(h, PLT_NPAD_FULLKEY, 0, 'x23')
+    npad_call(h, PLT_NPAD_HANDHELD, 0x20, 'x24')
+    h('orr x25, x23, x24', addr('x9', M.a(last)), 'ldr x10, [x9]', 'str x25, [x9]', 'cmp x10, x25',
+      f'b.ne {name}_log', 'and x10, x26, #0x3f', 'cmp x10, #1', f'b.ne {name}_end', f'{name}_log:')
+    h.s(name.upper() + ' n=').hexr('x26', 6).s(' fk=').hexr('x23', 6).s(' hh=').hexr('x24', 6)
+    h.s(' lr=').lr_rel().s(' this=').reg(0, 10).s(' x1=').reg(1, 10).s(' gp=')
+    h(mov_imm('x9', GOT_GAME), 'add x9, x22, x9', 'ldr x9, [x9]', f'cbz x9, {name}_nogp', 'ldr x9, [x9]', f'cbz x9, {name}_nogp',
+      mov_imm('x10', 0xf5b20), 'ldr x23, [x9, x10]', f'cbz x23, {name}_nogp')
+    h.bytes_at('x23', 0x18)
+    h(f'{name}_nogp:')
+    h.s(' mf=')
+    h(mov_imm('x9', LOCAL_PLAYER), 'ldrb w9, [x22, x9]', 'mov w10, #0xff', 'cmp w9, #8', 'csel w9, w9, w10, lo',
+      'strb w9, [sp, #0x3f0]', mov_imm('x9', GOT_NAMEKEY_VT), 'add x9, x22, x9', 'ldr x9, [x9]',
+      'add x9, x9, #0x10', mov_imm('x10', STR_MARINESUIT), 'add x10, x22, x10', 'add x11, sp, #0x3e0', 'stp x9, x10, [x11]',
+      'add x0, sp, #0x3f0', 'add x1, sp, #0x3e0', mov_imm('x9', FLAG_CHECK), 'add x9, x22, x9', 'blr x9',
+      'and x0, x0, #0xff')
+    h.hexr('x0', 2).s(' pl=')
+    h(mov_imm('x9', LOCAL_PLAYER), 'ldrb w0, [x22, x9]')
+    h.hexr('x0', 2).flush()
+    h(f'{name}_end:')
+    return h
 
 
 PROFILES = {'probe': (PROBE_HOOKS, probe_handlers)}

@@ -79,6 +79,13 @@ def main():
         else:
             raise RuntimeError(f'svc {w:#x} at {pc:#x}')
     u.hook_add(UC_HOOK_INTR, intr)
+    # main functions the handlers call (imports and game code that needs a live game): return 0 here;
+    # main GOT words they read: no game object, a scratch name-key vtable
+    import build
+    for f in (build.PLT_NPAD_FULLKEY, build.PLT_NPAD_HANDHELD, build.FLAG_CHECK):
+        u.mem_write(MAIN + f, struct.pack('<II', 0xd2800000, 0xd65f03c0))      # mov x0, #0 ; ret
+    u.mem_write(MAIN + build.GOT_GAME, struct.pack('<Q', 0))
+    u.mem_write(MAIN + build.GOT_NAMEKEY_VT, struct.pack('<Q', SCR))
 
     def call(start, until, regs):
         for i, v in regs.items(): u.reg_write(getattr(sys.modules['unicorn.arm64_const'], f'UC_ARM64_REG_X{i}'), v)
