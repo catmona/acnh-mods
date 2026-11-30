@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 10:40 AM)
+# Movable rocks - in flight (Nov 30, 2026, 11:20 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -10,6 +10,18 @@ and work/bcsv (bcsv.py parser, fg2.py, ip2.py `py -I ip2.py x <ids>`, ip3.py `<r
 - Carried rock = vanilla GardenEditStone items (save-safe). Cap: refuse planting while the field has 6+ rocks.
 - Spike must also run at the **60 fps cap** (variant 60, rewritten main) as well as Game owned, with and without QoL.
 - Thor IP:port is still with the owner (ask the lead). Lock `ElinHandheld/spikes/.thor-lock`; device loops to a sonnet worker.
+
+## Fast round loop (owner's decision, 11:10 AM; replaces "remove the mod and its pack" in the rules below)
+Source: C:/Users/goldy/personal/peanuts-native/acnh-mod-fast-iter.md (a1, a2). mods/movable-rocks, its variant pack
+packs/01006F8002326000-mod-<id> and the `-work` folder stay installed between rounds. Each round, under the lock with
+Peanuts force-stopped: adb push out/subsdk8 to mods/movable-rocks/exefs/subsdk8 (and the ini to romfs/), rm
+packs/<pack>/subsdk8.android.key, open Peanuts and the game's Mods screen, wait for subsdk8.android.key to come back
+(not pack.tsv), then Play. Never tap Play before the key is back. Ini-only change: push the ini, skip the rm, no build.
+Don't change mod.json name or version or the folder name (new variant id = full build). Restore after each round: the
+save (to the baseline the lead names; until then what was found) and the env file; the cap, other mods and their
+order stay as found. Still lock every round. build.py pads subsdk8 to a fixed layout (text 0x4000, ro 0x4000, data
+0x1000 + bss 0x3000; 37120 bytes) so main is not rewritten when only subsdk8 changes; it stops if the module outgrows
+it. Time the first fast round against the old 5 min 20 s and tell the lead.
 
 ## Overnight rules from the lead (2:08 AM, owner asleep until morning)
 - Keep this note current after every step and commit it with that step (copy at movable-rocks/INFLIGHT.md on the branch).

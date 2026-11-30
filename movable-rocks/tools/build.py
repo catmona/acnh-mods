@@ -14,6 +14,8 @@ SRC = os.path.join(ROOT, 'src')
 OUT = os.environ.get('MR_OUT') or os.path.join(ROOT, 'out')   # MR_OUT: build elsewhere, e.g. while a test uses out/
 TITLE = '01006F8002326000'
 ZIG = [sys.executable, '-m', 'ziglang']
+FIX_RO, FIX_DATA = 0x4000, 0x8000           # ro and data start (link.ld aligns each segment to 16 KB)
+DATA_FILE, DATA_MEM = 0x1000, 0x4000         # data bytes in the file, data + bss in memory
 CFLAGS = ['-target', 'aarch64-freestanding-none', '-mcpu=cortex_a57', '-ffixed-x18', '-fPIC', '-Os', '-ffreestanding',
           '-fno-builtin', '-fvisibility=hidden', '-fno-stack-protector', '-mno-outline-atomics', '-fno-exceptions',
           '-fno-asynchronous-unwind-tables', '-fno-unwind-tables', '-Wall', '-Werror', '-Wno-unused-function', '-Wno-unused-command-line-argument']
@@ -52,6 +54,16 @@ def elf_to_nso(elf_path):
         segs.append((s['p_vaddr'], raw[s['p_offset']:s['p_offset'] + s['p_filesz']], s['p_memsz']))
     (t_addr, t, _), (r_addr, r, _), (d_addr, d, d_mem) = segs
     assert t_addr == 0 and t_addr + len(t) <= r_addr and r_addr + len(r) <= d_addr
+    # Fixed layout: every build has the same segment sizes, so Peanuts' cross-module plan (xmod) and with it main's
+    # rewrite key stay the same and only subsdk8 is rewritten when the module changes (saves about 2 min a test round).
+    # text and ro fill their 16 KB page with zeros; data is padded to DATA_FILE and data + bss always take DATA_MEM.
+    if (r_addr, d_addr) != (FIX_RO, FIX_DATA) or len(d) > DATA_FILE or d_mem > DATA_MEM:
+        sys.exit(f'module outgrew the fixed layout: ro {r_addr:#x} data {d_addr:#x} file {len(d):#x} mem {d_mem:#x}; '
+                 f'raise FIX_* / DATA_* (one full rebuild of main on Peanuts follows)')
+    t = t.ljust(r_addr - t_addr, b'\0')
+    r = r.ljust(d_addr - r_addr, b'\0')
+    d = d.ljust(DATA_FILE, b'\0')
+    d_mem = DATA_MEM
     # No imports may be left unresolved by design except the ones the game provides; list them for the log.
     dynsym = e.get_section_by_name('.dynsym')
     imports = [s.name for s in dynsym.iter_symbols() if s['st_shndx'] == 'SHN_UNDEF' and s.name]
