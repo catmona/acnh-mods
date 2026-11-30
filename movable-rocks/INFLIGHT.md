@@ -408,3 +408,12 @@ README that a carried rock vanishes at the day change.
   themselves. Live pockets while playing = save holder h; info+0x12c0 = reserve copy (states in 0xc9d794).
 - Plan sent to lead 3 (Route 1: rock rows take a tree's field kind + DigItem while local fruit > 0, alone in play;
   the game's own dig-up gives). Notes: lead 3 folder movable-rocks-5-dig-plan.md. Waiting for the OK; no build yet.
+- Lead 3 (about 3:40 PM), second owner ask: "also you should only be abloe to move rocks like this on your own
+  island.. outside of that it shoulld break as normal". The dig path runs only on the player's own island (not a
+  mystery island, a friend's island, the dream or Harv's); decide the visitors-on-my-island case. Find how the game
+  tells "my island" apart (field type, island/village id vs the player's, ticket island flag), check it before any
+  other mod logic, put it and its cost in the plan, and test one other place (a mystery island) where it breaks as
+  vanilla.
+- HANDOFF to movable-rocks-6 (context full). Lead 3 has the Route 1 plan (sent about 3:40 PM) but has NOT OKed it;
+  the own-island check is not researched yet. Next: research it, send lead 3 the plan addendum, wait for the OK,
+  then build Route 1 and run R11c/R12/R13 + the mystery island check.
