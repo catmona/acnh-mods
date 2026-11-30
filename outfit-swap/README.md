@@ -52,11 +52,13 @@ Additions, ACNH Combined 3.0.3, the memory fix and movable rocks:
   worn before.
 - With a wet suit worn from the pockets, holding Down logged "not ours" and left the suit on.
 
+- At the 60 fps cap, on and off worked the same.
+
 The character stayed controllable throughout and Peanuts reported no code mismatch. The game keeps the other
 clothing slots as they were while the suit is on, so taking it off only has to empty the suit slot. 0.2 passed the
 same on/off test earlier.
 
-Not yet tested at the 60 fps cap or on a Switch. On a Switch, the game's permissions may not allow the debug log call
+Not yet tested on a Switch. On a Switch, the game's permissions may not allow the debug log call
 (`svcOutputDebugString`).
 
 ## Limits
