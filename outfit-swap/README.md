@@ -4,6 +4,9 @@ A code mod for ACNH 3.0.3 that puts your wet suit on and takes it off without op
 while your character stands still: the first hold wears the wet suit from your pockets, the next puts it back in your
 pockets and your clothes show again. It works like wearing the suit from the pockets yourself.
 
+You unlock it once per player: the Nook Stop in Resident Services sells `Swim Suit Swap` under Redeem Nook Miles,
+for the same miles as the Tool Ring book. Until you buy it, holding Down only logs that it is locked.
+
 ## Install
 
 Download `outfit-swap-release.zip` from the [latest release](https://github.com/catmona/acnh-mods/releases/latest).
@@ -35,6 +38,8 @@ after a restart and the next hold takes it off. Your storage and dresser are nev
 
 ## How it works
 
+### The hold
+
 One hook at the top of the player's idle state update (`main+0x226af00`). Each frame it checks that the player is
 the local one and not paused, then reads one controller state, taking full key and handheld in turn, and keeps each
 one's last buttons. A frame counts toward the hold only when that frame's read shows Down; a hold fires after 20
@@ -49,11 +54,34 @@ The cost per idle frame is 90-92 instructions of the mod's own (counted by the s
 controller reads); the frame that puts the suit on takes about 320. Every main offset the mod uses is named in one
 table in `tools/build.py`, each with where it was found.
 
-The log has only events: `[outfit-swap] 0.5: on` at start, then per hold `on`, `off`, `no wet suit in the pockets`,
-`pockets full, left on`, `not a wet suit, left on` or `pockets refused the change`.
+### The Nook Stop unlock
 
-The IPS patch writes one branch at the hook site and two small trampolines in unused padding; `subsdk7` holds the
-code. Every site avoids the words Peanuts rewrites and the ones QoL Enhancements patches or checks at run time.
+Five more hooks, each at a function's first instruction:
+
+- **Item table load** (`main+0x1962ed0`): before the game indexes ItemParam, the mod turns one unused row into the
+  entry. It takes the row of item `0x43d` if that row is still a `DummyFtr` that is `NotAvailable` (in vanilla and in
+  Jubbsticks' Additions it is), otherwise the first such row, and copies the Tool Ring book row (`0x2590`) over it,
+  keeping the row's own id. A `DummyFtr`/`NotAvailable` row is a placeholder: its kind is a dummy and its route
+  says no source gives it, so nothing in the game should give or place that id (reasoning from those two fields,
+  not a search of every table). No ItemParam copy is made (the heaps are full at the 60 fps cap).
+- **Nook Stop list** (`main+0x3126040`): adds the entry once while the player has not bought it.
+- **Item name** (`main+0x1b0bafc`): the copied row's label has no text, so for that id the mod writes
+  `Swim Suit Swap` into the game's name buffer.
+- **Purchase done** (`main+0xce1710`) and **ticket demo** (`main+0xca6944`): for that id it sets player flag 975
+  (unnamed and unused in vanilla and Jubbsticks), clears the book's follow-up results and skips the "you got a
+  book" demo, since there is no book.
+
+If the table has no free row or no Tool Ring book row, the mod logs it and leaves the swap unlocked, and the other
+four hooks do nothing. The flag is saved with the player, so the unlock survives restarts.
+
+### Log
+
+The log has only events: `[outfit-swap] 0.6: on` at start, `nook stop: row <id>` at load, `nook stop: listed`,
+`nook stop: bought`, `nook stop: get demo skipped`, then per hold `locked: buy it at the Nook Stop`, `on`, `off`,
+`no wet suit in the pockets`, `pockets full, left on`, `not a wet suit, left on` or `pockets refused the change`.
+
+The IPS patch writes one branch at each of the six hook sites and two small trampolines per hook in unused padding;
+`subsdk7` holds the code. Every site avoids the words Peanuts rewrites and the ones QoL Enhancements patches or checks at run time.
 
 ## Tested
 

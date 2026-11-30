@@ -23,7 +23,8 @@ from modkit import Hook, Module, hook_words, ips32, check_main, mov_imm, addr, z
 
 SET = 'outfit-swap'
 TAG = '[outfit-swap] '
-VERSION = '0.5'
+VERSION = '0.6'
+WAND = False                      # --wand: the wand-effect test build (route b), never released
 PROFILE = 'release'
 
 # ---- main offsets (3.0.3), each with where it was found (outfit-swap/HANDOFF.md, RE sections) ----------------------
@@ -77,6 +78,46 @@ EMPTY = 0xfffe                    # an empty Item
 WETSUITS = (0x32aa, 0x32b5, 0x32ba, 0x332a, 0x332b, 0x332c, 0x332d, 0x332e, 0x332f)
 SUIT_SLOT = 4                     # OutfitItems slot of the suit
 
+# ---- the Nook Stop unlock (option B2; outfit-swap-11/12 notes in lead 3's notes folder) ----------------------------
+# The swap is sold once at the Nook Stop. At load, hook 1 retypes one unused ItemParam row (kind DummyFtr, route
+# NotAvailable: nothing places or gives such a row) as a copy of the Tool Ring book's row, keeping its own id; the
+# list hook adds that id to the miles page while player flag slot 975 is clear; the name hook gives it our name;
+# the buy hook sets slot 975; the ticket hook skips the Get demo, which would hand out the item. The toggle works only
+# with slot 975 set. If hook 1 finds no row to retype, all of this stays off and the toggle works without buying.
+ITEMPARAM_LOAD = 0x1962ed0        # ItemParam post-load (vt 0x49000f8 +0x40, called at 0x1962bfc), x0 = the resource.
+                                  # It calls the base post-load 0x1963910, which builds the row pointers and the
+                                  # per-row enum arrays from the rows, then the id table: so the entry sees raw rows
+IP_DATA, IP_HDR = 0xb0, 8         # the bcsv header H = [[res+0xb0]+8] (0x1963a5c, 0x1963b04)
+# H: u32 rows, u32 row size, u16 fields, u8 ext (field table at H+0x1c, else H+0xc), fields {u32 hash, u32 offset};
+# rows follow the field table. A row's first u32 is not a field (the row's offset back to H, 0x195f3fc)
+F_ID, F_KIND, F_ROUTE = 0x54706054, 0x5270eb75, 0xdb1a2f07    # field hashes: item id (u16; 0x195f3ac), kind, route
+import zlib as _z
+H_DUMMYFTR, H_NOTAVAIL, H_HOWTOBOOK = (_z.crc32(s.encode()) for s in ('DummyFtr', 'NotAvailable', 'DummyHowtoBook'))
+TOOLRING_ID = 0x2590              # HowtoBookRingMenuUI, the Tool Ring book: MileExchangeOnce (vanilla, Jubbsticks, Combined)
+NOOK_ID = 0x43d                   # the row to retype: DummyFtr / NotAvailable in Jubbsticks' table (36 such rows);
+                                  # when it is not, the first DummyFtr / NotAvailable row
+SHOP_LIST = 0x3126040             # Nook Stop list filter (x0 page, w1 tab); 7 callers, after the 128-Item copy
+PG_ITEMS, PG_COUNT = 0x1c330, 0x1c1a8   # page: Items (8 bytes, first 64 counted), u32 count (0x3128d84-0x3128e0c)
+LIST_MAX = 64
+ITEM_NAME = 0x1b0bafc             # GetItemName(buffer x0, const Item* x1, x2), 95 callers
+BUY_DONE = 0xce1710               # SonkatsuBuyDone execute (x0 action): miles taken, no item for this kind
+GET_DEMO = 0xca6944               # ReservePlayerTicketGetDemo execute (x0 action): returns 0x244291c's bool
+SHOP_SINGLETON = 0x5639190        # bss pointer P; S = [P+0x28]; the selected Item at S+0x2c (0xce1754, 0x312ae58)
+S_PTR, S_SELECTED = 0x28, 0x2c
+ACT_CTX, CTX_PLAYER, CTX_RESULTS = 8, 0x2a8, 0x288   # action: ctx [x0+8]; ctx+0x2a8 player index byte (else
+FLOW_PLAYER_DEFAULT = 0x538e140   # main+0x538e140, GOT 0x4ab32e0; 0xce1728-0xce1748); subflow results
+RESULT_IDX = (2, 3)               # [ctx+0x288]+0x2c+4*i, i = 2, 3 set to 0 (outfit-swap-11 note, purchase flow)
+RESULTS_BASE = 0x2c
+REC_FLAGS = 0x18300               # player data (PLAYER_DATA) + 0x18300: {base, offset} of the u16 player flag store,
+FLAG_SLOT = 975                   # 0x800 slots (0x264bce0); slot 975 has no name in vanilla (NHSE) or Jubbsticks
+NOOK_NAME = 'Swim Suit Swap'      # the shop's name for it
+# the magic wand's effect, test builds only (--wand): animation-FSM events (outfit-swap-11 wand note)
+ANIM_POST = 0x16081d0             # (anim [player+0x60], const SafeString* name, 6, 0, 0)
+SAFESTRING_VT = 0x47f9760         # GOT 0x4ab2020; a SafeString is {vt+0x10, const char*}
+STR_CHANT, STR_CHANGE, STR_ANIMTYPE = 0x3f8d6f2, 0x3fcaff7, 0x3f92b55   # main's own strings
+ANIM_PARAM = (0x1138, 0x78, 0x48) # the int param object [[[anim+0x1138]+0x78]+0x48], vt[0x28](obj, &name, int)
+PL_ANIM = 0x60
+
 HOLD_FRAMES = 40                  # D-pad Down held this many cWait frames fires once
 BTN_DOWN = 0x8000                 # NpadButton Down (bit 15)
 DOWN_BIT = BTN_DOWN.bit_length() - 1
@@ -84,7 +125,15 @@ DOWN_BIT = BTN_DOWN.bit_length() - 1
 # may be from before the player left the idle state), so a hold counts once per 2 frames: 20 counts = 40 frames
 HOLD_COUNT = HOLD_FRAMES // 2
 
-HOOKS = [Hook('Wait', WAIT_UPDATE, 'sub sp, sp, #0xa0', WAIT_GAPS, 'wait')]
+# hook i uses main bss slot SLOTS + 8*i (0x5a05c00-0x5a05c28; outfit swap owns 0x5a05c00-0x5a05cff). Sites and gaps
+# were checked clear of Peanuts' rewritten words, QoL's sites and bindings, Jubbsticks, the memory fix and movable
+# rocks (outfit-swap-11 note; compat-both-mods.md)
+HOOKS = [Hook('Wait', WAIT_UPDATE, 'sub sp, sp, #0xa0', WAIT_GAPS, 'wait'),
+         Hook('Load', ITEMPARAM_LOAD, 'stp x29, x30, [sp, #-0x60]!', (0x1961a24, 0x1960b04, 0x195f494), 'load'),
+         Hook('List', SHOP_LIST, 'sub sp, sp, #0xc0', (0x3126034, 0x3122ab4, 0x312adc4), 'list'),
+         Hook('Name', ITEM_NAME, 'stp x29, x30, [sp, #-0x40]!', (0x1b0c044, 0x1b0adc4, 0x1b0ad54), 'name'),
+         Hook('Buy', BUY_DONE, 'sub sp, sp, #0x60', (0xcde9b4, 0xce6094, 0xcda094), 'buy'),
+         Hook('Demo', GET_DEMO, 'sub sp, sp, #0x20', (0xca8034, 0xca5134, 0xca4e24), 'demo')]
 
 # the module's state, one bss block (x21 in the handler)
 ST_TICK, ST_BTN, ST_DN, ST_SIZE = 0x0, 0x8, 0x18, 0x20
@@ -117,8 +166,10 @@ def main_fn(reg, off):
 def stub(i, h):
     """Entry stub of hook i at a function's first instruction. There the caller expects only x0-x7 (arguments), x8
     (indirect result), x19-x29, sp and x30 kept, so the stub saves x0-x8 and x30 and the handler (a normal function)
-    keeps x19-x29. The handler gets the hooked function's x0 and returns 0 to run it (back through gap3) or non-zero
-    to return from it at once. The result is reloaded into x16 after the restore (no register is carried across it)."""
+    keeps x19-x29. The cWait handler gets the hooked function's x0; the others get a pointer to the saved x0-x8
+    (regs[0..8]) and may change them. A handler returns 0 to run the function (back through gap3) or non-zero to return
+    from it at once, with x0 = regs[0]. The result is reloaded into x16 after the restore (no register is carried
+    across it)."""
     return f'''
 stub_{i}:
 sub sp, sp, #0x60
@@ -127,6 +178,7 @@ stp x2, x3, [sp, #0x10]
 stp x4, x5, [sp, #0x20]
 stp x6, x7, [sp, #0x30]
 stp x8, x30, [sp, #0x40]
+{'' if h.handler == 'wait' else 'mov x0, sp'}
 bl h_{h.handler}
 str x0, [sp, #0x50]
 ldp x0, x1, [sp]
@@ -195,6 +247,501 @@ cbnz w2, dbg_len
 sub x1, x1, x0
 sub x1, x1, #1
 svc #0x27
+ret
+'''
+
+
+def dbg_hex():
+    """dbg_hex(const char* prefix, u64 value): logs the prefix and the value's low 32 bits as 8 hex digits."""
+    return f'''
+dbg_hex:
+{addr('x9', M.a('hexbuf'))}
+mov x10, x9
+dh_copy:
+ldrb w11, [x0], #1
+cbz w11, dh_digits
+strb w11, [x10], #1
+b dh_copy
+dh_digits:
+mov x12, #28
+dh_next:
+lsr x11, x1, x12
+and w11, w11, #0xf
+add w13, w11, #0x30
+add w14, w11, #0x57
+cmp w11, #10
+csel w11, w13, w14, lo
+strb w11, [x10], #1
+subs x12, x12, #4
+b.ge dh_next
+strb wzr, [x10]
+mov x0, x9
+b dbg
+'''
+
+
+def flag_ptr():
+    """flag_ptr(main_base, const u8* player index) -> &the player's flag slot FLAG_SLOT (u16), or 0: an index of 8 or
+    more, no player data, or a flag store whose words add up below 64 KiB. As 0x264bce0 reads a flag."""
+    return f'''
+flag_ptr:
+ldrb w9, [x1]
+cmp w9, #8
+b.hs fp_none
+stp x29, x30, [sp, #-0x10]!
+mov x29, sp
+mov x9, x0
+{mov_imm('x10', SAVE_ROOT)}
+ldr x0, [x9, x10]
+mov w2, #1
+{mov_imm('x10', PLAYER_DATA)}
+add x10, x9, x10
+blr x10
+cbz x0, fp_end
+{mov_imm('x9', REC_FLAGS)}
+add x9, x0, x9
+ldp x10, x11, [x9]
+add x10, x10, x11
+mov x0, #0
+cmp x10, #0x10, lsl #12
+b.lo fp_end
+mov w9, #{FLAG_SLOT * 2:#x}
+add x0, x10, x9
+fp_end:
+ldp x29, x30, [sp], #0x10
+ret
+fp_none:
+mov x0, #0
+ret
+'''
+
+
+def load_handler():
+    """h_load(regs) at ItemParam's post-load entry, before the rows are indexed: retype one DummyFtr / NotAvailable row
+    (NOOK_ID, else the first one) as a copy of the Tool Ring book's row (every byte after the row's first u32, then
+    its own id back), and keep its id in `nook` for the other hooks. Field offsets come from the table's own field
+    list, by hash, as the game finds them. No such row, no book row, or a field missing: log, `nook` stays 0 (the
+    toggle then works without buying). Runs once per ItemParam load; returns 0 (the post-load runs)."""
+    return f'''
+h_load:
+stp x29, x30, [sp, #-0x50]!
+mov x29, sp
+stp x19, x20, [sp, #0x10]
+stp x21, x22, [sp, #0x20]
+stp x23, x24, [sp, #0x30]
+stp x25, x26, [sp, #0x40]
+{addr('x9', M.a('nook'))}
+str xzr, [x9]
+ldr x8, [x0]
+cbz x8, ld_no_table
+ldr x8, [x8, #{IP_DATA:#x}]
+cbz x8, ld_no_table
+ldr x19, [x8, #{IP_HDR}]
+cbz x19, ld_no_table
+ldp w20, w21, [x19]
+ldrh w9, [x19, #8]
+ldrb w10, [x19, #0xa]
+cmp w10, #0
+mov w11, #0xc
+mov w12, #0x1c
+csel w11, w11, w12, eq
+add x13, x19, x11
+add x22, x13, x9, lsl #3
+mov w23, #-1
+mov w24, #-1
+mov w25, #-1
+{mov_imm('x3', F_ID)}
+{mov_imm('x4', F_KIND)}
+{mov_imm('x5', F_ROUTE)}
+cbz w9, ld_fields_done
+ld_field:
+ldp w6, w7, [x13], #8
+cmp w6, w3
+csel w23, w7, w23, eq
+cmp w6, w4
+csel w24, w7, w24, eq
+cmp w6, w5
+csel w25, w7, w25, eq
+subs w9, w9, #1
+b.ne ld_field
+ld_fields_done:
+add x9, x23, #2
+cmp x9, x21
+b.hi ld_no_fields
+add x9, x24, #4
+cmp x9, x21
+b.hi ld_no_fields
+add x9, x25, #4
+cmp x9, x21
+b.hi ld_no_fields
+cmp w23, #4
+b.lo ld_no_fields
+cmp w24, #4
+b.lo ld_no_fields
+cmp w25, #4
+b.lo ld_no_fields
+{mov_imm('x3', H_DUMMYFTR)}
+{mov_imm('x4', H_NOTAVAIL)}
+{mov_imm('x5', H_HOWTOBOOK)}
+mov w14, #{TOOLRING_ID:#x}
+mov w15, #{NOOK_ID:#x}
+mov x26, #0
+mov x6, #0
+mov x7, #0
+mov x9, x22
+mov w8, #0
+cbz w20, ld_scanned
+ld_row:
+ldrh w10, [x9, w23, uxtw]
+ldr w12, [x9, w24, uxtw]
+cmp w10, w14
+b.ne ld_cand
+cmp w12, w5
+csel x26, x9, x26, eq
+ld_cand:
+cmp w12, w3
+b.ne ld_next
+ldr w12, [x9, w25, uxtw]
+cmp w12, w4
+b.ne ld_next
+cmp w10, w15
+csel x6, x9, x6, eq
+cbnz x7, ld_next
+mov x7, x9
+ld_next:
+add x9, x9, w21, uxtw
+add w8, w8, #1
+cmp w8, w20
+b.lo ld_row
+ld_scanned:
+{addr('x0', M.s(TAG + 'nook stop: no Tool Ring book row, toggle unlocked'))}
+cbz x26, ld_log
+cbnz x6, ld_have
+mov x6, x7
+{addr('x0', M.s(TAG + 'nook stop: no free row, toggle unlocked'))}
+cbz x6, ld_log
+ld_have:
+ldrh w10, [x6, w23, uxtw]
+mov x12, #4
+ld_copy:
+ldrb w11, [x26, x12]
+strb w11, [x6, x12]
+add x12, x12, #1
+cmp x12, x21
+b.lo ld_copy
+strh w10, [x6, w23, uxtw]
+{addr('x9', M.a('nook'))}
+str x10, [x9]
+mov x1, x10
+{addr('x0', M.s(TAG + 'nook stop: row '))}
+bl dbg_hex
+b ld_end
+ld_no_table:
+{addr('x0', M.s(TAG + 'nook stop: no ItemParam table, toggle unlocked'))}
+b ld_log
+ld_no_fields:
+{addr('x0', M.s(TAG + 'nook stop: ItemParam fields not found, toggle unlocked'))}
+ld_log:
+bl dbg
+ld_end:
+mov w0, #0
+ldp x25, x26, [sp, #0x40]
+ldp x23, x24, [sp, #0x30]
+ldp x21, x22, [sp, #0x20]
+ldp x19, x20, [sp, #0x10]
+ldp x29, x30, [sp], #0x50
+ret
+'''
+
+
+def list_handler():
+    """h_list(regs) at the Nook Stop list filter: while `nook` is set and the local player's flag slot is clear, put
+    {nook} in the first empty one of the page's first 64 Items and count it, unless it is there already (the filter
+    runs on every tab change; the page's 128-Item copy is redone before each). The filter then keeps it by route,
+    like the Tool Ring book. First check: `nook` is 0 -> out (3 instructions)."""
+    return f'''
+h_list:
+{addr_ld('x9', M.a('nook'))}
+cbz x9, li_zero
+stp x29, x30, [sp, #-0x40]!
+mov x29, sp
+stp x19, x20, [sp, #0x10]
+stp x21, x22, [sp, #0x20]
+ldr x19, [x0]
+mov x20, x9
+{addr_ld('x21', M.a('main_base'))}
+{mov_imm('x9', LOCAL_PLAYER)}
+ldrb w9, [x21, x9]
+strb w9, [sp, #0x30]
+mov x0, x21
+add x1, sp, #0x30
+bl flag_ptr
+cbz x0, li_out
+ldrh w9, [x0]
+cbnz w9, li_out
+{mov_imm('x10', PG_ITEMS)}
+add x10, x19, x10
+mov x11, #0
+mov x12, #-1
+mov w13, #{EMPTY:#x}
+li_scan:
+add x14, x10, x11, lsl #3
+ldrh w9, [x14]
+cmp w9, w20
+b.eq li_out
+cmp w9, w13
+ccmp x12, #0, #0, eq
+csel x12, x11, x12, lt
+add x11, x11, #1
+cmp x11, #{LIST_MAX}
+b.lo li_scan
+tbnz x12, #63, li_out
+str x20, [x10, x12, lsl #3]
+{mov_imm('x10', PG_COUNT)}
+add x10, x19, x10
+ldr w9, [x10]
+add w9, w9, #1
+str w9, [x10]
+{addr('x9', M.a('listed'))}
+ldr x10, [x9]
+cbnz x10, li_out
+mov x10, #1
+str x10, [x9]
+{addr('x0', M.s(TAG + 'nook stop: listed'))}
+bl dbg
+li_out:
+ldp x21, x22, [sp, #0x20]
+ldp x19, x20, [sp, #0x10]
+ldp x29, x30, [sp], #0x40
+li_zero:
+mov w0, #0
+ret
+'''
+
+
+def name_handler():
+    """h_name(regs) at GetItemName(obj x0, const Item* x1, provider x2): for `nook`, the name NOOK_NAME instead of
+    the row's label text (DummyFtr_<id>, which has none). obj is the game's message text object (vt 0x493f8b8): reset
+    it (vt[0x10], as 0x1b0bb14 does), write the UTF-16 text to [obj+0x18] up to [obj+0x20]-1 chars and a terminator,
+    0 to obj+0x28 (as 0x1b0c2f0), and return at once (the function's result is unused by its 95 callers). Note
+    outfit-swap-12-name-buffer.md. First check (every call): `nook`, the Item pointer, its id (8 instructions)."""
+    return f'''
+h_name:
+{addr_ld('x9', M.a('nook'))}
+cbz x9, na_zero
+ldr x10, [x0, #8]
+cbz x10, na_zero
+ldrh w10, [x10]
+cmp w10, w9
+b.ne na_zero
+stp x29, x30, [sp, #-0x20]!
+mov x29, sp
+stp x19, x20, [sp, #0x10]
+mov x19, x0
+ldr x20, [x0]
+ldr x8, [x20]
+ldr x8, [x8, #0x10]
+mov x0, x20
+blr x8
+ldr x9, [x20, #0x18]
+cbz x9, na_done
+ldr w10, [x20, #0x20]
+subs w10, w10, #1
+b.lt na_done
+{addr('x11', M.s(NOOK_NAME))}
+na_char:
+ldrb w12, [x11], #1
+cbz w12, na_term
+cbz w10, na_term
+strh w12, [x9], #2
+sub w10, w10, #1
+b na_char
+na_term:
+strh wzr, [x9]
+na_done:
+str wzr, [x20, #0x28]
+str xzr, [x19]
+ldp x19, x20, [sp, #0x10]
+ldp x29, x30, [sp], #0x20
+mov w0, #1
+ret
+na_zero:
+mov w0, #0
+ret
+'''
+
+
+def shop_selected():
+    """sel(main_base) -> w0 = the id of the Nook Stop's selected Item ([[P]+0x28]+0x2c), or 0xffff. A leaf."""
+    return f'''
+shop_sel:
+{mov_imm('x9', SHOP_SINGLETON)}
+ldr x9, [x0, x9]
+cbz x9, ss_none
+ldr x9, [x9, #{S_PTR:#x}]
+cbz x9, ss_none
+ldrh w0, [x9, #{S_SELECTED:#x}]
+ret
+ss_none:
+mov w0, #0xffff
+ret
+'''
+
+
+def buy_handler():
+    """h_buy(regs) at SonkatsuBuyDone: when the selected Item is `nook`, set the flow's player's flag slot to 1,
+    the flow's results 2 and 3 to 0 (the path past the existing-item check), and arm the ticket hook. Returns 0 (the
+    action runs: the miles are taken; for this kind it gives no item). First check: `nook` is 0 -> out."""
+    return f'''
+h_buy:
+{addr_ld('x9', M.a('nook'))}
+cbz x9, bu_zero
+stp x29, x30, [sp, #-0x30]!
+mov x29, sp
+stp x19, x20, [sp, #0x10]
+stp x21, x22, [sp, #0x20]
+ldr x19, [x0]
+mov x21, x9
+{addr_ld('x20', M.a('main_base'))}
+mov x0, x20
+bl shop_sel
+cmp w0, w21
+b.ne bu_out
+ldr x22, [x19, #{ACT_CTX}]
+mov w9, #{CTX_PLAYER:#x}
+add x1, x22, x9
+{mov_imm('x9', FLOW_PLAYER_DEFAULT)}
+add x9, x20, x9
+cmp x22, #0
+csel x1, x9, x1, eq
+mov x0, x20
+bl flag_ptr
+{addr('x9', M.s(TAG + 'nook stop: bought, flag not set'))}
+cbz x0, bu_results
+mov w9, #1
+strh w9, [x0]
+{addr('x9', M.s(TAG + 'nook stop: bought'))}
+bu_results:
+cbz x22, bu_arm
+ldr x10, [x22, #{CTX_RESULTS:#x}]
+cbz x10, bu_arm
+{chr(10).join(f'str wzr, [x10, #{RESULTS_BASE + 4 * i:#x}]' for i in RESULT_IDX)}
+bu_arm:
+{addr('x10', M.a('armed'))}
+mov x11, #1
+str x11, [x10]
+mov x0, x9
+bl dbg
+bu_out:
+ldp x21, x22, [sp, #0x20]
+ldp x19, x20, [sp, #0x10]
+ldp x29, x30, [sp], #0x30
+bu_zero:
+mov w0, #0
+ret
+'''
+
+
+def demo_handler():
+    """h_demo(regs) at ReservePlayerTicketGetDemo: once after our purchase (armed) and while the selected Item is
+    still `nook`, skip the reserve (it would play the Get demo and hand out the item) and return 1, as a reserve that
+    worked. First check: not armed -> out (3 instructions)."""
+    return f'''
+h_demo:
+{addr_ld('x9', M.a('armed'))}
+cbz x9, de_zero
+stp x29, x30, [sp, #-0x20]!
+mov x29, sp
+str x19, [sp, #0x10]
+mov x19, x0
+{addr('x9', M.a('armed'))}
+str xzr, [x9]
+{addr_ld('x0', M.a('main_base'))}
+bl shop_sel
+{addr_ld('x9', M.a('nook'))}
+cmp w0, w9
+b.ne de_out
+mov x9, #1
+str x9, [x19]
+{addr('x0', M.s(TAG + 'nook stop: get demo skipped'))}
+bl dbg
+mov w0, #1
+ldr x19, [sp, #0x10]
+ldp x29, x30, [sp], #0x20
+ret
+de_out:
+ldr x19, [sp, #0x10]
+ldp x29, x30, [sp], #0x20
+de_zero:
+mov w0, #0
+ret
+'''
+
+
+def wand_fx():
+    """wand_fx(player), test builds only: after the OutfitChange request, post the wand's animation-FSM events.
+    The 2nd, 4th... calls post "PlayerChangeStickChant" first (the 1st tries Change alone). Then the int param "ChangeStickAnimType" = 0 and
+    "PlayerChangeStickChange". Each return value is logged."""
+    ss = lambda reg, s: f'''{mov_imm('x9', SAFESTRING_VT + 0x10)}
+add x9, x20, x9
+{mov_imm('x10', s)}
+add x10, x20, x10
+stp x9, x10, [{reg}]'''
+    post = lambda s, tag: f'''{ss('sp, #0x20', s)}
+mov x0, x21
+add x1, sp, #0x20
+mov w2, #6
+mov w3, #0
+mov w4, #0
+{main_fn('x9', ANIM_POST)}
+blr x9
+mov x1, x0
+{addr('x0', M.s(TAG + tag))}
+bl dbg_hex'''
+    a1, a2, a3 = ANIM_PARAM
+    return f'''
+wand_fx:
+stp x29, x30, [sp, #-0x40]!
+mov x29, sp
+stp x19, x20, [sp, #0x10]
+str x21, [sp, #0x30]
+mov x19, x0
+{addr_ld('x20', M.a('main_base'))}
+ldr x21, [x19, #{PL_ANIM:#x}]
+{addr('x0', M.s(TAG + 'wand: no anim object'))}
+cbz x21, wf_log
+{addr('x9', M.a('wand_n'))}
+ldr x10, [x9]
+add x11, x10, #1
+str x11, [x9]
+tbz x10, #0, wf_change
+{post(STR_CHANT, 'wand: chant ')}
+wf_change:
+mov w9, #{a1:#x}
+ldr x8, [x21, x9]
+cbz x8, wf_post
+ldr x8, [x8, #{a2:#x}]
+cbz x8, wf_post
+ldr x0, [x8, #{a3:#x}]
+cbz x0, wf_post
+{ss('sp, #0x20', STR_ANIMTYPE)}
+add x1, sp, #0x20
+mov w2, #0
+ldr x9, [x0]
+ldr x9, [x9, #0x28]
+blr x9
+mov x1, x0
+{addr('x0', M.s(TAG + 'wand: anim type set '))}
+bl dbg_hex
+wf_post:
+{post(STR_CHANGE, 'wand: change ')}
+b wf_end
+wf_log:
+bl dbg
+wf_end:
+ldr x21, [sp, #0x30]
+ldp x19, x20, [sp, #0x10]
+ldp x29, x30, [sp], #0x40
 ret
 '''
 
@@ -430,6 +977,17 @@ cmp x10, #{HOLD_COUNT}
 b.ne wt_done
 
 wt_fire:
+{addr_ld('x9', M.a('nook'))}
+cbz x9, wt_unlocked
+mov x0, x20
+add x1, sp, #{F_INDEX:#x}
+bl flag_ptr
+cbz x0, wt_done
+ldrh w9, [x0]
+cbnz w9, wt_unlocked
+{addr('x0', M.s(TAG + 'locked: buy it at the Nook Stop'))}
+b wt_log
+wt_unlocked:
 mov x0, x20
 add x1, sp, #{F_INDEX:#x}
 bl suit_slot
@@ -535,6 +1093,12 @@ mov w1, #{ACT_OUTFIT:#x}
 mov x2, x12
 {main_fn('x9', REQUEST_ACTION)}
 blr x9
+{f"""mov x9, #{EMPTY:#x}
+cmp x26, x9
+b.eq wt_no_fx
+mov x0, x19
+bl wand_fx
+wt_no_fx:""" if WAND else ''}
 mov x0, x23
 bl dbg
 mov w0, #1
@@ -562,15 +1126,20 @@ ret
 def gen():
     """The module text; it runs once per layout pass, so string and variable addresses are current."""
     M.var('st', ST_SIZE, bss=True)
-    return init(HOOKS) + dbg() + suit_slot() + find_suit() + gate() + ''.join(stub(i, h) for i, h in enumerate(HOOKS)) + wait_handler()
+    for v, n in (('nook', 8), ('armed', 8), ('listed', 8), ('wand_n', 8), ('hexbuf', 0x80)): M.var(v, n, bss=True)
+    return (init(HOOKS) + dbg() + dbg_hex() + flag_ptr() + suit_slot() + find_suit() + gate()
+            + ''.join(stub(i, h) for i, h in enumerate(HOOKS)) + wait_handler() + load_handler() + list_handler()
+            + name_handler() + shop_selected() + buy_handler() + demo_handler() + (wand_fx() if WAND else ''))
 
 
 def main():
-    global M, LOG
+    global M, LOG, WAND, VERSION
     a = sys.argv[1:]
     if len(a) < 2 or a[0] != PROFILE: sys.exit(__doc__)
     out = a[1]
     LOG = '--no-log' not in a
+    WAND = '--wand' in a
+    if WAND: VERSION += '-wand-test'
     changed, avoid = set(), set()
     if '--peanuts-tables' in a:
         d = a[a.index('--peanuts-tables') + 1]
