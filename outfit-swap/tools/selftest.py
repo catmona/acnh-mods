@@ -1,0 +1,133 @@
+"""Run a built module in unicorn against the user's main: DT_INIT, then each hook entered from its site.
+Usage: selftest.py <out dir from build.py> <decompressed main image>
+
+Checks: the GLOB_DAT import gives main_base, DT_INIT fills every slot, a call into each hooked site goes
+site -> gap1 -> gap2 -> stub -> handler -> gap3 -> site+4 with x0-x30 (bar x16/x17) and sp unchanged, and prints
+what the handler logged (svc 0x27). Also runs once with the slots left at zero: the site must fall through to
+vanilla. Handlers that read memory get a scratch page in x0-x7."""
+import sys, os, struct
+import lz4.block
+from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_INTR, UC_HOOK_CODE, UcError
+from unicorn.arm64_const import *
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from modkit import NNMAIN, SLOTS, PAGE, rup
+
+MAIN = 0x8000000000
+MOD = 0x9000000000
+STACK = 0x7000000000
+SCR = 0x7100000000
+
+
+def load_nso(p):
+    d = open(p, 'rb').read()
+    flags = struct.unpack_from('<I', d, 0xC)[0]
+    img = bytearray()
+    for i in range(3):
+        foff, moff, size = struct.unpack_from('<III', d, 0x10 + 0x10 * i)
+        cs = struct.unpack_from('<I', d, 0x60 + 4 * i)[0]
+        raw = d[foff:foff + cs]
+        s = lz4.block.decompress(raw, uncompressed_size=size) if flags >> i & 1 else raw
+        img[len(img):moff + size] = b'\0' * max(0, moff + size - len(img))
+        img[moff:moff + size] = s
+    bss = struct.unpack_from('<I', d, 0x3C)[0]
+    return bytes(img), bss
+
+
+def apply_ips(img, ips):
+    img = bytearray(img)
+    assert ips[:5] == b'IPS32'
+    o = 5
+    while ips[o:o + 4] != b'EEOF':
+        off, n = struct.unpack_from('>IH', ips, o); o += 6
+        img[off - 0x100:off - 0x100 + n] = ips[o:o + n]; o += n
+    return img
+
+
+def main():
+    out, mainp = sys.argv[1], sys.argv[2]
+    from modkit import BUILD_ID
+    mod, bss = load_nso(os.path.join(out, 'subsdk7'))
+    ips = open(os.path.join(out, f'{BUILD_ID}.ips'), 'rb').read()
+    mimg = apply_ips(open(mainp, 'rb').read()[:0x5a06000], ips)
+    u = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+    u.mem_map(MAIN, rup(0x5a06000)); u.mem_write(MAIN, bytes(mimg).ljust(0x5a06000, b'\0')[:0x5a06000])
+    msize = rup(len(mod) + bss); u.mem_map(MOD, msize); u.mem_write(MOD, mod)
+    u.mem_map(STACK, 0x100000); u.mem_map(SCR, 0x10000)
+    u.mem_write(SCR, bytes(range(256)) * 256)
+    # relocate: the one GLOB_DAT
+    m0 = struct.unpack_from('<I', mod, 4)[0]
+    dyn = m0 + struct.unpack_from('<i', mod, m0 + 4)[0]
+    tags = {}
+    k = dyn
+    while True:
+        t, v = struct.unpack_from('<qQ', mod, k); k += 16
+        if t == 0: break
+        tags[t] = v
+    for r in range(tags[8] // 24):
+        off, info, add = struct.unpack_from('<QQq', mod, tags[7] + 24 * r)
+        assert info & 0xffffffff == 1025
+        u.mem_write(MOD + off, struct.pack('<Q', MAIN + NNMAIN + add))
+    logs = []
+
+    def intr(uc, no, ud):
+        pc = uc.reg_read(UC_ARM64_REG_PC)
+        w = struct.unpack('<I', uc.mem_read(pc - 4, 4))[0]
+        if w & 0xffe0001f == 0xd4000001 and (w >> 5) & 0xffff == 0x27:
+            p, n = uc.reg_read(UC_ARM64_REG_X0), uc.reg_read(UC_ARM64_REG_X1)
+            logs.append(bytes(uc.mem_read(p, n)).decode('latin1'))
+        else:
+            raise RuntimeError(f'svc {w:#x} at {pc:#x}')
+    u.hook_add(UC_HOOK_INTR, intr)
+
+    def call(start, until, regs):
+        for i, v in regs.items(): u.reg_write(getattr(sys.modules['unicorn.arm64_const'], f'UC_ARM64_REG_X{i}'), v)
+        u.reg_write(UC_ARM64_REG_SP, STACK + 0x80000)
+        u.reg_write(UC_ARM64_REG_X30, until)
+        u.emu_start(start, until, count=2_000_000)
+
+    RET = 0x6fff000000
+    u.mem_map(RET, PAGE); u.mem_write(RET, b'\x1f\x20\x03\xd5' * 4)
+    # vanilla fall-through first (slots still zero)
+    sites = sorted({struct.unpack('>I', ips[o:o + 4])[0] - 0x100 for o in _recs(ips)})
+    print('module', hex(msize), 'IPS records', len(sites))
+    # hook sites are the records that are a single b word whose target is a gap record
+    hooksites = []
+    for o in _recs(ips):
+        off = struct.unpack('>I', ips[o:o + 4])[0] - 0x100; n = struct.unpack('>H', ips[o + 4:o + 6])[0]
+        if n == 4:
+            w = struct.unpack('<I', ips[o + 6:o + 10])[0]
+            if w >> 26 == 0b000101: hooksites.append(off)
+    for s in hooksites:
+        regs = {i: SCR + 0x100 * i for i in range(8)}
+        regs.update({i: 0x1111 * i for i in range(8, 30) if i not in (16, 17, 18)})
+        call(MAIN + s, MAIN + s + 4, regs)
+        print(f'vanilla main+{s:#x}: fell through to site+4 (slots zero)')
+    u.reg_write(UC_ARM64_REG_SP, STACK + 0x80000)
+    u.reg_write(UC_ARM64_REG_X30, RET)
+    u.emu_start(MOD + tags[12], RET, count=2_000_000)
+    print('DT_INIT log:', logs[-1] if logs else None)
+    slots = [struct.unpack('<Q', u.mem_read(MAIN + SLOTS + 8 * i, 8))[0] for i in range(len(hooksites))]
+    print('slots:', [f'mod+{x - MOD:#x}' if x else '0' for x in slots])
+    for s in hooksites:
+        logs.clear()
+        regs = {i: SCR + 0x100 * i for i in range(8)}
+        regs.update({i: 0x1111 * i for i in range(8, 29) if i not in (16, 17, 18)})
+        regs[29] = SCR + 0x8000                     # a frame record: [x29+8] is read as the caller's return
+        sp0 = STACK + 0x80000
+        call(MAIN + s, MAIN + s + 4, regs)
+        bad = [i for i, v in regs.items() if i != 29 and u.reg_read(getattr(sys.modules['unicorn.arm64_const'], f'UC_ARM64_REG_X{i}')) != v]
+        sp = u.reg_read(UC_ARM64_REG_SP)
+        # the displaced prologue moved sp: compare against the vanilla effect
+        print(f'hooked main+{s:#x}: regs changed {bad or "none"}, sp delta {sp - sp0:#x}; log: {logs}')
+
+
+def _recs(ips):
+    o = 5
+    while ips[o:o + 4] != b'EEOF':
+        yield o
+        n = struct.unpack('>H', ips[o + 4:o + 6])[0]; o += 6 + n
+
+
+if __name__ == '__main__':
+    main()

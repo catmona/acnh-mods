@@ -1,0 +1,308 @@
+"""Build the outfit-swap mod for ACNH 3.0.3 (main build ff1d1c05...).
+
+Usage: build.py <profile> <out dir> [--main <decompressed main image>] [--peanuts-tables <dir>]
+  profile  probe   logs the outfit-change path (RequestAction, OutfitChange, wear) with svc OutputDebugString
+           release the mod (not built yet)
+  --main   the user's own main, decompressed (tools in acnh-qol-peanuts: nso.py). Checks every site and gap.
+  --peanuts-tables  a folder with main.changed.tsv files (Peanuts' rewritten words) and qol_sites.tsv to avoid.
+
+Writes <out>/outfit-swap-<profile>.zip in Atmosphere layout:
+  atmosphere/contents/01006F8002326000/exefs/subsdk7
+  atmosphere/exefs_patches/outfit-swap/<build id>.ips
+Peanuts' Install mod > Zip file reads the same layout. Nothing here holds game code: the IPS words are our branches
+plus each hooked function's first instruction (a standard prologue, written out below as assembly)."""
+import sys, os, struct, glob
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from modkit import (Hook, Module, hook_words, ips32, check_main, mov_imm, addr, zipfile_bytes, BUILD_ID, TITLE,
+                    NNMAIN, SLOTS)
+
+SET = 'outfit-swap'
+TAG = '[outfit-swap] '
+VERSION = '0.1'
+
+# ---- shared assembly -------------------------------------------------------------------------------------------
+
+def stub(i, h):
+    """Entry stub of hook i: save, call handler, restore, back through gap3 (or ret when the handler says so)."""
+    save = '\n'.join(f'stp x{k}, x{k+1}, [sp, #{8*k:#x}]' for k in range(0, 30, 2))
+    load = '\n'.join(f'ldp x{k}, x{k+1}, [sp, #{8*k:#x}]' for k in range(0, 30, 2))
+    return f'''
+stub_{i}:
+sub sp, sp, #0x110
+{save}
+str x30, [sp, #0xf0]
+mrs x16, nzcv
+str x16, [sp, #0xf8]
+mov x0, sp
+bl h_{h.handler}
+mov x17, x0
+ldr x16, [sp, #0xf8]
+msr nzcv, x16
+{load}
+ldr x30, [sp, #0xf0]
+add sp, sp, #0x110
+cbnz x17, stub_{i}_ret
+{addr_ld('x16', M.a(f'ret_{i}'))}
+br x16
+stub_{i}_ret:
+ret
+'''
+
+
+def addr_ld(reg, off):
+    return f'adrp {reg}, {off & ~0xfff:#x}\nldr {reg}, [{reg}, #{off & 0xfff:#x}]'
+
+
+def init(hooks):
+    """DT_INIT: main_base from nnMain, check the IPS words, set the return slots, then the main bss slots."""
+    checks = []
+    for i, h in enumerate(hooks):
+        for off, d in hook_words(h, i):
+            for k in range(0, len(d), 4):
+                w = struct.unpack_from('<I', d, k)[0]
+                checks.append(f'{mov_imm("x9", off + k)}\nldr w10, [x20, x9]\n{mov_imm("x11", w)}\ncmp w10, w11\nb.ne init_bad')
+    rets = []
+    for i, h in enumerate(hooks):
+        rets.append(f'{addr("x9", M.a(f"ret_{i}"))}\n{mov_imm("x10", h.gaps[2])}\nadd x10, x20, x10\nstr x10, [x9]')
+    slots = []
+    for i, h in enumerate(hooks):
+        slots.append(f'{mov_imm("x9", SLOTS + 8 * i)}\nadd x9, x20, x9\nadr x10, stub_{i}\nstr x10, [x9]')
+    return f'''
+init:
+stp x29, x30, [sp, #-0x30]!
+mov x29, sp
+stp x19, x20, [sp, #0x10]
+stp x21, x22, [sp, #0x20]
+{addr_ld('x8', M.a('got_nnmain'))}
+{mov_imm('x9', NNMAIN)}
+sub x20, x8, x9
+{addr('x9', M.a('main_base'))}
+str x20, [x9]
+{chr(10).join(checks)}
+{chr(10).join(rets)}
+dmb ish
+{chr(10).join(slots)}
+{addr('x0', M.s(TAG + VERSION + ' (' + PROFILE + '): ' + str(len(hooks)) + ' hooks on'))}
+bl dbg
+b init_end
+init_bad:
+{addr('x0', M.s(TAG + 'main does not match 3.0.3 with this IPS: hooks off'))}
+bl dbg
+init_end:
+ldp x21, x22, [sp, #0x20]
+ldp x19, x20, [sp, #0x10]
+ldp x29, x30, [sp], #0x30
+ret
+'''
+
+
+LIB = r'''
+dbg:
+mov x1, x0
+dbg_len:
+ldrb w2, [x1], #1
+cbnz w2, dbg_len
+sub x1, x1, x0
+sub x1, x1, #1
+svc #0x27
+ret
+
+lstr:
+ldrb w1, [x0], #1
+cbz w1, lstr_end
+strb w1, [x19], #1
+b lstr
+lstr_end:
+ret
+
+lhex:
+lsl x2, x1, #2
+lhex_loop:
+subs x2, x2, #4
+b.lt lhex_end
+lsr x3, x0, x2
+and x3, x3, #0xf
+add x4, x3, #0x30
+add x5, x3, #0x57
+cmp x3, #10
+csel x4, x4, x5, lo
+strb w4, [x19], #1
+b lhex_loop
+lhex_end:
+ret
+
+lbytes:
+cbz x1, lbytes_end
+ldrb w2, [x0], #1
+lsr w3, w2, #4
+and w2, w2, #0xf
+add w4, w3, #0x30
+add w5, w3, #0x57
+cmp w3, #10
+csel w4, w4, w5, lo
+strb w4, [x19], #1
+add w4, w2, #0x30
+add w5, w2, #0x57
+cmp w2, #10
+csel w4, w4, w5, lo
+strb w4, [x19], #1
+sub x1, x1, #1
+b lbytes
+lbytes_end:
+ret
+
+lflush:
+mov x0, x20
+sub x1, x19, x20
+svc #0x27
+mov x19, x20
+ret
+'''
+
+
+class H:
+    """Handler body builder. Registers: x21 = saved regs, x22 = main_base, x20/x19 = log buffer start/cursor."""
+    def __init__(self, name):
+        self.name, self.lines = name, []
+
+    def __call__(self, *ls): self.lines.extend(ls); return self
+
+    def s(self, text): return self(addr('x0', M.s(text)), 'bl lstr')
+
+    def hexr(self, src, n=16): return self(f'mov x0, {src}', f'mov x1, #{n}', 'bl lhex')
+
+    def reg(self, k, n=16): return self(f'ldr x0, [x21, #{8*k:#x}]', f'mov x1, #{n}', 'bl lhex')
+
+    def lr_rel(self, k=30):
+        """regs[k] as main+offset."""
+        return self(f'ldr x0, [x21, #{8*k:#x}]', 'sub x0, x0, x22', 'mov x1, #8', 'bl lhex')
+
+    def bytes_at(self, ptr_reg, n):
+        return self(f'mov x0, {ptr_reg}', f'mov x1, #{n:#x}', 'bl lbytes')
+
+    def flush(self): return self('bl lflush')
+
+    def asm(self, ret=0):
+        return f'''
+h_{self.name}:
+stp x29, x30, [sp, #-0x60]!
+mov x29, sp
+stp x19, x20, [sp, #0x10]
+stp x21, x22, [sp, #0x20]
+stp x23, x24, [sp, #0x30]
+stp x25, x26, [sp, #0x40]
+sub sp, sp, #0x400
+mov x20, sp
+mov x19, sp
+mov x21, x0
+{addr_ld('x22', M.a('main_base'))}
+{chr(10).join(self.lines)}
+add sp, sp, #0x400
+ldp x25, x26, [sp, #0x40]
+ldp x23, x24, [sp, #0x30]
+ldp x21, x22, [sp, #0x20]
+ldp x19, x20, [sp, #0x10]
+ldp x29, x30, [sp], #0x60
+mov x0, #{ret}
+ret
+'''
+
+
+# ---- probe profile ---------------------------------------------------------------------------------------------
+
+PROBE_HOOKS = [
+    # RequestAction(player, id, data[0x7a]): every action request, with its caller
+    Hook('RequestAction', 0x2272704, 'stp x29, x30, [sp, #-0x20]!', (0x2312734, 0x2314584, 0x2323b04), 'ra'),
+    # the OutfitChange action handler (action 0x26): (player, player+0x18e0 action data)
+    Hook('OutfitChange', 0x2322b50, 'sub sp, sp, #0x60', (0x2382f24, 0x239a334, 0x239dcc4), 'och'),
+    # its item loop: (byte*, action data); items at +0x20 (8 x {Item, u8}), count at +0x68
+    Hook('OutfitItems', 0x23232e0, 'sub sp, sp, #0xb0', (0x23dcaa4, 0x23e13a4, 0x23e8744), 'oci'),
+    # wear or pocket one item: (player info, Item*, 1, -1)
+    Hook('WearItem', 0x2371f38, 'sub sp, sp, #0x70', (0x2405e84, 0x24068c4, 0x240c3d4), 'wear'),
+]
+
+
+def probe_handlers():
+    hs = []
+    h = H('ra')
+    h.s('RA id=').reg(1, 3).s(' lr=').lr_rel().s(' up=')
+    h('ldr x0, [x21, #0xe8]', 'cbz x0, ra_noup', 'ldr x0, [x0, #8]', 'sub x0, x0, x22', 'ra_noup:', 'mov x1, #8', 'bl lhex')
+    h.s(' p=').reg(0, 10).s(' d=')
+    h('ldr x23, [x21, #0x10]').bytes_at('x23', 0x7a).flush()
+    hs.append(h)
+    h = H('och')
+    h.s('OC lr=').lr_rel().s(' p=').reg(0, 10).s(' a=').reg(1, 10).s(' d=')
+    h('ldr x23, [x21, #0x8]').bytes_at('x23', 0x7a).flush()
+    hs.append(h)
+    h = H('oci')
+    h.s('OI lr=').lr_rel().s(' x0=').reg(0, 10).s(' x1=').reg(1, 10).s(' d=')
+    h('ldr x23, [x21, #0x8]').bytes_at('x23', 0x70).flush()
+    hs.append(h)
+    h = H('wear')
+    h.s('WR lr=').lr_rel().s(' up=')
+    h('ldr x0, [x21, #0xe8]', 'cbz x0, wr_noup', 'ldr x0, [x0, #8]', 'sub x0, x0, x22', 'wr_noup:', 'mov x1, #8', 'bl lhex')
+    h.s(' x0=').reg(0, 10).s(' x1=').reg(1, 10).s(' w2=').reg(2, 8).s(' w3=').reg(3, 8).s(' it=')
+    # the item only when x1 points into the stack (within 1 MiB of sp): every caller seen passes a stack Item
+    h('ldr x23, [x21, #0x8]', 'add x24, x21, #0x110', 'subs x0, x23, x24', 'cneg x0, x0, mi',
+      'mov x1, #0x100000', 'cmp x0, x1', 'b.hs wr_noit')
+    h.bytes_at('x23', 8)
+    h('wr_noit:').flush()
+    hs.append(h)
+    return hs
+
+
+PROFILES = {'probe': (PROBE_HOOKS, probe_handlers)}
+
+
+def gen(hooks, handlers):
+    """handlers() builds the handler bodies; it runs once per layout pass, so string addresses are current."""
+    return init(hooks) + LIB + ''.join(stub(i, h) for i, h in enumerate(hooks)) + ''.join(h.asm() for h in handlers())
+
+
+def main():
+    global M, PROFILE
+    a = sys.argv[1:]
+    if len(a) < 2 or a[0] not in PROFILES: sys.exit(__doc__)
+    PROFILE, out = a[0], a[1]
+    hooks, handlers = PROFILES[PROFILE]
+    changed, avoid = set(), set()
+    if '--peanuts-tables' in a:
+        d = a[a.index('--peanuts-tables') + 1]
+        for f in glob.glob(os.path.join(d, '**', 'main.changed.tsv'), recursive=True):
+            for l in open(f):
+                if l.startswith('#') or not l.strip(): continue
+                off, n = (int(x, 16) for x in l.split()[:2])
+                changed.update(off + k for k in range(0, max(n, 4), 4))
+        q = os.path.join(d, 'qol_sites.tsv')
+        if os.path.exists(q):
+            avoid = {int(l.split()[0].replace('main+', ''), 16) for l in open(q) if l.startswith('main+')}
+        print(f'tables: {len(changed)} rewritten words, {len(avoid)} QoL sites')
+    if '--main' in a:
+        img = open(a[a.index('--main') + 1], 'rb').read()
+        bad = check_main(img, hooks, changed, avoid)
+        if bad: sys.exit('main check failed:\n  ' + '\n  '.join(bad))
+        print(f'main: {len(hooks)} sites and {3 * len(hooks)} gaps check out')
+    # two passes: the first collects strings and variables, the second has their addresses
+    M = Module()
+    M.layout(hooks)
+    gen(hooks, handlers)
+    M.layout(hooks)
+    src = gen(hooks, handlers)
+    M.build(src)
+    nso = M.nso()
+    recs = [r for i, h in enumerate(hooks) for r in hook_words(h, i)]
+    ips = ips32(recs)
+    os.makedirs(out, exist_ok=True)
+    name = f'outfit-swap-{PROFILE}'
+    open(os.path.join(out, 'subsdk7'), 'wb').write(nso)
+    open(os.path.join(out, f'{BUILD_ID}.ips'), 'wb').write(ips)
+    z = zipfile_bytes([(f'atmosphere/contents/{TITLE}/exefs/subsdk7', nso),
+                       (f'atmosphere/exefs_patches/{SET}/{BUILD_ID}.ips', ips)])
+    open(os.path.join(out, name + '.zip'), 'wb').write(z)
+    text_used = len(M.text.rstrip(b'\0'))
+    print(f'{name}: text {text_used:#x} used, segments {M.seg}, nso {len(nso)} B, ips {len(ips)} B, '
+          f'{len(recs)} records')
+
+
+if __name__ == '__main__':
+    main()
