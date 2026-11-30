@@ -67,13 +67,17 @@ EXPORT u32 _ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE(s64 *out, FileHandle h);
 EXPORT u32 _ZN2nn2fs8ReadFileENS0_10FileHandleElPvm(FileHandle h, s64 off, void *buf, u64 size);
 EXPORT void _ZN2nn2fs9CloseFileENS0_10FileHandleE(FileHandle h);
 
-static int cfg_enabled = 1, cfg_max_rocks = 6;
+// max_rocks 0 (the default): the island's own count, the most rocks seen on it since the game started, at least
+// VANILLA_ROCKS. A plant is refused at the cap, so planting never raises what was seen.
+#define VANILLA_ROCKS 6
+static int cfg_enabled = 1, cfg_max_rocks = 0;
+static int g_seen_max;
 static int cfg_kind_swap = 1;   // test switch, not in the shipped ini: 0 leaves the rock items' kind alone (no Plant)
 
 static int parse_int(const char *p, int def) {
     while (*p == ' ' || *p == '\t' || *p == '=') p++;
-    if (streq_n(p, "true", 4) || streq_n(p, "on", 2)) return 1;
-    if (streq_n(p, "false", 5) || streq_n(p, "off", 3)) return 0;
+    if (streq_n(p, "true", 4) || streq_n(p, "yes", 3) || streq_n(p, "on", 2)) return 1;
+    if (streq_n(p, "false", 5) || streq_n(p, "no", 2) || streq_n(p, "off", 3)) return 0;
     if (*p < '0' || *p > '9') return def;
     int v = 0; while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0');
     return v;
@@ -87,10 +91,11 @@ static void read_ini(void) {
         if (size > (s64)sizeof buf - 1) size = sizeof buf - 1;
         if (_ZN2nn2fs8ReadFileENS0_10FileHandleElPvm(h, 0, buf, (u64)size) == 0) {
             buf[size] = 0;
+            for (char *p = buf; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 'a' - 'A';   // keys and values any case
             for (char *p = buf; *p;) {
                 while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
                 if (streq_n(p, "enabled", 7)) cfg_enabled = parse_int(p + 7, 1);
-                else if (streq_n(p, "max_rocks", 9)) cfg_max_rocks = parse_int(p + 9, 6);
+                else if (streq_n(p, "max_rocks", 9)) cfg_max_rocks = parse_int(p + 9, 0);
                 else if (streq_n(p, "kind_swap", 9)) cfg_kind_swap = parse_int(p + 9, 1);
                 while (*p && *p != '\n') p++;
             }
@@ -287,11 +292,14 @@ static NOINLINE void tick(void) {
     }
     if (g_state == 1 && (g_calls & 63) == 0) {   // about once a second
         int n = field_rock_count();
-        int on = n < 0 || n < cfg_max_rocks;
+        if (n > g_seen_max) { g_seen_max = n; if (!cfg_max_rocks) log2("most rocks seen ", (u64)n, "", 0); }
+        int cap = cfg_max_rocks ? cfg_max_rocks : (g_seen_max > VANILLA_ROCKS ? g_seen_max : VANILLA_ROCKS);
+        int on = n < 0 || n < cap;
         if (on != g_plantable || n != g_rocks) {
             if (on != g_plantable) set_plantable(on);
             g_plantable = on; g_rocks = n;
             log2("plantable ", (u64)on, " rocks ", (u64)(s64)n);
+            log2("cap ", (u64)cap, "", 0);
             log2("dig gate (index << 16 | bit) ", gate_state(), "", 0);
         }
     }

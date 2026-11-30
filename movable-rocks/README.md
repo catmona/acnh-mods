@@ -25,7 +25,7 @@ It uses the exefs slot `subsdk8`, so it goes with QoL Enhancements (`subsdk6`) a
 ```ini
 [movable-rocks]
 enabled = 1      ; 0: the game as it is
-max_rocks = 6    ; the most rocks the island may hold
+max_rocks = 0    ; the most rocks the island may hold; 0 = the island's own count (at least 6)
 ```
 
 The mod reads the ini once, when the game has loaded its tables.
