@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 11:20 AM)
+# Movable rocks - in flight (Nov 30, 2026, 10:45 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -11,7 +11,7 @@ and work/bcsv (bcsv.py parser, fg2.py, ip2.py `py -I ip2.py x <ids>`, ip3.py `<r
 - Spike must also run at the **60 fps cap** (variant 60, rewritten main) as well as Game owned, with and without QoL.
 - Thor IP:port is still with the owner (ask the lead). Lock `ElinHandheld/spikes/.thor-lock`; device loops to a sonnet worker.
 
-## Fast round loop (owner's decision, 11:10 AM; replaces "remove the mod and its pack" in the rules below)
+## Fast round loop (owner's decision, Nov 30 morning; replaces "remove the mod and its pack" in the rules below)
 Source: C:/Users/goldy/personal/peanuts-native/acnh-mod-fast-iter.md (a1, a2). mods/movable-rocks, its variant pack
 packs/01006F8002326000-mod-<id> and the `-work` folder stay installed between rounds. Each round, under the lock with
 Peanuts force-stopped: adb push out/subsdk8 to mods/movable-rocks/exefs/subsdk8 (and the ini to romfs/), rm
@@ -180,7 +180,16 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   Gate lines (log2 appends a stray "0x0"): 0xffff (index -1), 0x0, 0x3e0000 (while rocks -1), 0x10000 = index 1,
   bit 0 on the island. No dig (the worker ran out of turns before reaching a rock); pockets r8b-pk0: tools only.
   Restored to the save found (save-backup-r8b = backup-0415 md5s), mod, env and pack removed, asleep, unlocked.
-  Round 8c (dig only, fresh worker, started 10:40 AM).
+- Round 8c (lock 10:29 AM, dig about 10:41 AM by the worker's clock): same save as 8b, kind_swap 0. The shovel dug
+  the sphinx-side rock up (hole, no clang), NO item in pockets (r8c-pockets) or on the ground (r8c-ground). No log line
+  after the dig; gate 0x10000 (index 1, bit 0) on the island. So the item kind swap is not the cause. Mod and pack
+  01006F8002326000-mod-ee5d2635406d left installed (new loop). The restore left both save folders owned by shell, not
+  the app (fixed in round 9).
+- OWNER (10:40 AM): in the final version a rock may be picked up only after eating fruit, like trees; for testing it
+  may work without fruit. Hypothesis now: the game's dig-up gives the item only with fruit power (sapling kind without
+  fruit = dug and destroyed, which is what rounds 6-8c saw). Round 9 tests: eat a fruit, then dig.
+- Round 9 (started 10:44 AM): fast loop with the padded build (inst9/subsdk8 a8a92595..., ini kind_swap 1, max_rocks 7),
+  timed; fix the save folders' owner; eat a fruit, dig, try to plant if an item arrives.
 - Gate meaning (static, 10:35 AM): bit 32 is the most tested bit of that flag set (492 sites; then bit 1 336, bit 3 242),
   so it is a basic mode flag (online play?). Never force it. Gate off: 0x23c4548 -> 0x2226c70(x19, &[msg+0x38], &1):
   player byte <= 7, per-player bytes +0x13d4/+0x13d6, gate again, then 0x15e6498 (bits 0x1a, 1) -> 0x359fe54
@@ -192,23 +201,15 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
 - outfit-swap (2) (local_516bebad) will chain the same GetNpadStates slot main+0x4ae1260 from subsdk7; agreed at
   10:12 AM (save-old-then-store, never restore, call the old one first). Call rate not measured (under about 32/s).
 
-## Next (Nov 30 10:15 AM; step 1 waits for the Thor lid to be opened)
-Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md.
-Thor lock released 5:40 AM; the Thor was restored and asleep after round 7.
-1. Thor round 8 (sonnet worker, under the lock): install out/subsdk8 (md5 6e4b4f28...; rebuild with `py tools/build.py`
-   if out/ is gone) as mods/movable-rocks/{exefs/subsdk8, romfs/movable-rocks.ini, mod.json order 5 enabled}, ini
-   `enabled = 1`, `max_rocks = 7`, `kind_swap = 0`, DM_DBG=1 in files/env-01006F8002326000.txt. Record the state first
-   (mods, cap, packs, env file, save md5s; state/round7-before.txt is the last record). Play, wait for pack.tsv, quote
-   all `[movable-rocks]` lines (with `dig gate`), dig one rock face-on with the shovel, check pockets and ground for a
-   rock item (shots r8-*). Restore exactly: save-backup-0415, remove the mod, the env file, the new pack and its -work
-   folder; force-stop Peanuts, sleep the Thor (thor.py restore fails: FocusedDisplayId None); unlock.
-2. Act on it: item arrives -> the kind swap is the cause; swap item kinds only while planting (or find another way to
-   make the item plantable). Gate bit 0 -> find what sets the gate index and bit. Neither -> trace 0x23c43c4 further or
-   the fallback above. Then test planting (BuryItem +20 path, cap refusal at max_rocks), an axe on a rock, and a day
-   change (growth: +32/+34).
+## Next (Nov 30 10:45 AM)
+1. Round 9 result. Item with fruit -> the vanilla fruit rule already gives the owner's final behaviour; add a test-only
+   ini switch that fakes the fruit state (find the player's fruit-power counter) so tests need no fruit; then planting
+   (BuryItem +20 path, kind swap 1, cap refusal at max_rocks), an axe on a rock, a day change (growth +32/+34).
+   No item even with fruit -> find what fills the player's dig state +0x38 (player+0x1918, read by 0x23c43c4 through
+   0x23c46a4 with x1 = player+0x18e0) or the fallback (the module gives the item on a detected rock removal).
+2. Tell the lead the fast-loop time against 5 min 20 s.
 3. A 60 fps test (xmod copy for that test only, memory note thor-60fps-hand-patch), and a QoL-off test.
-4. README "Tested" section, final commit by path, report to the lead. No push or PR unless asked.
-5. When finished (tested, ini, README, committed): send the lead one line with the final install zip's path and md5,
-   plus install notes (slot subsdk8, ini default enabled=1 max_rocks=6). The lead does one final install of all mods
-   together on the Thor (owner's ask, Nov 30). Keep restoring the Thor after each test round until then.
-
+4. README (ini, the fruit rule, "Tested"), final commit by path. No push or PR unless asked.
+5. Then send the lead one line with the final install zip's path and md5, plus install notes (slot subsdk8, ini default
+   enabled=1 max_rocks=6). The lead does one final install of all mods together on the Thor. Restore the save after
+   every round (baseline: what was found, until outfit-swap says the 2:26 AM save is in place).
