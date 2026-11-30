@@ -46,14 +46,18 @@ code. Every site avoids the words Peanuts rewrites and the ones QoL Enhancements
 
 ## Tested
 
-Release 0.2 on an AYN Thor (Peanuts Native, frame rate cap Game owned) next to QoL Enhancements, Jubbsticks' Additions, ACNH
-Combined 3.0.3, the memory fix and movable rocks: holding Down put the wet suit on, holding it again took it off
-and the character was back in the outfit worn before. The character stayed controllable throughout, the pockets
-held the same items afterwards, and Peanuts reported no code mismatch. The game keeps the other clothing slots as
-they were while the suit is on, so taking it off only has to empty the suit slot.
+Release 0.3 on an AYN Thor (Peanuts Native 0.1.9, frame rate cap Game owned) next to QoL Enhancements, Jubbsticks'
+Additions, ACNH Combined 3.0.3, the memory fix and movable rocks:
+- Holding Down put the wet suit on. Holding it again took the suit off, and the character was back in the outfit
+  worn before.
+- With a wet suit worn from the pockets, holding Down logged "not ours" and left the suit on.
 
-0.3 (take off only its own suit, no outfit record) passes the selftest; not yet run on the Thor. Not yet tested on a
-Switch, where the debug log call (`svcOutputDebugString`) may not be allowed by the game's permissions.
+The character stayed controllable throughout and Peanuts reported no code mismatch. The game keeps the other
+clothing slots as they were while the suit is on, so taking it off only has to empty the suit slot. 0.2 passed the
+same on/off test earlier.
+
+Not yet tested at the 60 fps cap or on a Switch. On a Switch, the game's permissions may not allow the debug log call
+(`svcOutputDebugString`).
 
 ## Limits
 
