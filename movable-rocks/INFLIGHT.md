@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 2:25 PM)
+# Movable rocks - in flight (Nov 30, 2026, 2:40 PM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -285,6 +285,17 @@ README that a carried rock vanishes at the day change.
   apple tree shaken, apple + branch picked up, the game died in the pockets about 2:20 PM (A on the branch, then B).
   Input results of round 10 (cursor jumps, the crash, psdump) are unreliable; B2 log lines and the rebuild time stand.
   This session now locks as --who movable-rocks-3. Round 10b: eat first, one input at a time; psdump left out.
+- Round 10b (lock 2:26-2:33 PM, battery 51%): no rebuild (all keys there), game in about 90 s. X opens the pockets;
+  the apple landed in row 1 col 10 (one Left tap from col 1 wraps to it); A on it: "Drop Item", then "Eat". Fruit
+  EATEN (meter 1/10), shovel (row 1 col 5) on the rock about 8 steps south-east of the apple tree (west of the
+  workbench stump, by the pond and sphinx): hole, rocks 7 -> 6, plantable 1 cap 7, NO item in pockets or on the ground,
+  no log line at the dig. So the fruit doesn't matter with the sapling kind; agent C's cause stands (raw field id to
+  0x2226c70, which has no data slot). Restored to 0226 (22 md5s checked by me); I removed 11 stray backup copies the
+  worker's push loop left in saves/ (Villager0/, main.dat, mainHeader.dat, landname.dat, owner shell). Asleep, unlocked.
+- Plan sent to the lead at 2:40 PM, waiting for the OK before building (lead notes folder movable-rocks-b1-plan.md):
+  vanilla rocks without fruit; the module detects the fruit break as a vanished rock tile and writes the rock item
+  into the pockets; it stamps the item's FreeParam with the game day (sdk nn::time) and clears stale stamped rock items
+  from pockets and storage after the day change.
 - Static research for B1 and the overnight removal: lead notes folder movable-rocks-b1-research.md. Fruit power not
   found statically (lead: find it by player-slot dumps in the round). 0x23c43c4 has one writable slot 0x49809d8
   (handler table 0x4980840) plus two direct bl callers; 0x2226c70 has no slot. Pockets/storage chain from
