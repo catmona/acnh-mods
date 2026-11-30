@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 2:10 PM)
+# Movable rocks - in flight (Nov 30, 2026, 2:25 PM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -272,7 +272,18 @@ README that a carried rock vanishes at the day change.
 - Two sonnet workers on static research meanwhile: fruit-power state + the fruit rock break + pointer hook slots (B1),
   and vanilla sources of the rock items + pockets/storage + a day-change signal (overnight removal). Plans go to the lead
   before any build.
-- movable-rocks-2 (local_c938fc34) still open; its cwd is this worktree, so not archived yet (archive cleans the worktree).
+- movable-rocks-2 (local_c938fc34): the lead archives it once the branches land (shares this worktree).
+- Round 10 (lock 2:12-2:21 PM, battery 51%): fast-loop install of inst10; rebuild 1 min 58 s (2:12:46 to 2:14:44 PM;
+  round 9 3 min 36 s, old 5 min 20 s; main not rewritten). The build started by itself once the key was removed; Play
+  said "not ready" for about 30 s after the key came back (profile.bin 2:15 PM). B2 on the device: `most rocks seen 6`
+  (a first map), then 7 on the island, `cap 7`, plantable 0 at 7. Apple tree by the house shaken, apple picked up, NOT
+  eaten (worker out of turns in the pockets: D-pad hold jumps 4 slots, a 0.03 s tap moves one). No dig. psdump: "short
+  read at 0x0" (now reads whole pages and checks the "FgMainParam.bcsv" string first). Restored to 0226 (all 22 md5s
+  checked), env removed, mod kept with inst10, asleep, unlocked. Round 10b brief (same file) adds a pockets guide.
+- Static research for B1 and the overnight removal: lead notes folder movable-rocks-b1-research.md. Fruit power not
+  found statically (lead: find it by player-slot dumps in the round). 0x23c43c4 has one writable slot 0x49809d8
+  (handler table 0x4980840) plus two direct bl callers; 0x2226c70 has no slot. Pockets/storage chain from
+  [main+0x5474040]; no confirmed day-change signal.
 
 ## Next (Nov 30 10:45 AM)
 1. Round 10 when the lead says it is my turn (no build: subsdk8 unchanged, just Play; if the variant is not ready use
