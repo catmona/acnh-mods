@@ -367,6 +367,22 @@ README that a carried rock vanishes at the day change.
   notice {p0, p1, 0x17c}, unlock if locked), the same order 0x2573a50 uses; the gate code is shared with clear_stale.
   Not done (0x2573a50 does them after a good add): 0x2549bf0 catalog mark, 0x2573de0 per-slot byte 0xff, 0x2574420.
   Build md5 02990d8e (inst11c). Round 11c: the fruit break + pockets + plant again.
+- HANDOFF to movable-rocks-5 (3:25 PM, context drain). R11c NOT run: lead 3 asked two review points first, and the
+  first one found a real doubt. Brief ready: notes folder movable-rocks-r11c-brief.md (inst11c). Lock not held.
+  1. In-play players have a RUNTIME pocket copy: player info + idx*0x13f0 + 0x12c0 (region [+8] + [+0x10], same
+     0x17c layout, gate object [+0x28] with lock +0x10, unlock +0x18, notice +0x20). 0x2576570 (a vtable method,
+     only caller 0xf79260) walks it with 0x26f9664 (slot count) and 0x26fa2dc(region, i, item, 0) (set slot) and
+     adds into the root holder's pockets ([[GOT 0x4ab26b0]]+0x20, +0x78) with 0x26faa50. So 95e1827 writes the save
+     holder's pockets, which may NOT be what the in-play player sees or what gets saved. To do: find which copy the
+     pockets screen and the save read (likely the runtime one while playing), find the vanilla in-play pick-up add
+     (callers of 0x26fa2dc / 0x26faa50: 0x26fb5c0, 0x26fd5c0, 0x26ff9e0; or writers of info+0x12c0), and give
+     (and sweep the local player's pockets) there with that gate. Multiplayer case: the mod gives only to the local
+     player on its own console (each console owns its player's pockets); a visitor without the mod gets vanilla.
+  2. 0x2573de0 (after a good add, count arg 1) sets a per-slot byte to 0xff: pocket base +0x15c+slot (pocket 1,
+     slots < [+0x158]) or +0xa4+(slot - n) (pocket 2), under the gate. Likely the tool-ring binding (0xff = none);
+     not proven. Lead wants: say what it holds, whether an old occupant can leave a value on our rock's slot; if so
+     set it 0xff the same way. Catalog mark 0x2549bf0 skipped: rock items are catalogued in vanilla; README must say.
+  Then R11c, R12 (plant + cap), R13 (day change, mod off), README Tested, final line to lead 3.
 
 ## Next (Nov 30 10:45 AM)
 1. Round 10 when the lead says it is my turn (no build: subsdk8 unchanged, just Play; if the variant is not ready use
