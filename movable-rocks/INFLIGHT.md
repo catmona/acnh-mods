@@ -314,6 +314,36 @@ README that a carried rock vanishes at the day change.
   (handler table 0x4980840) plus two direct bl callers; 0x2226c70 has no slot. Pockets/storage chain from
   [main+0x5474040]; no confirmed day-change signal.
 
+## Successor 4 (movable-rocks-4, Nov 30, afternoon): B1 + overnight build, static findings
+- 0x114c1e8 is NOT a pocket add: an FgMainParam lookup (G_FGMAIN, row by id, field kind via 0x113db50).
+- Pocket add = 0x25738b0(const PlayerId*, const Item*, 1, NULL) -> bool (75 callers, nearly all with w2=1, x3=0).
+  PlayerId is a byte struct (0-7, 0xff none), on actors at +0x2a8. It looks the player data up with
+  0x24830c0([main+0x54021a0], &id, 1), then 0x2573a50: holder h = pd+0x194b0 (if [h+8]==0: h = [[main+0x5474040]+0x20]),
+  g = [h+0x98]: write lock [g+0x10]->vt0, dirty notify [g+0x20]->vt[4](&{[h+0x78], [h+0x80], 0x17c}), insert
+  0x26faa50(pockets B=[h+0x78]+[h+0x80], item, ...), unlock [g+0x18]->vt0. 0x2227084 (the dig give) calls it the same way.
+- Home storage (confirmed, 0x257c230 read, 0x257bfc0 write): same holder h; C = [h+0x158]+[h+0x160], slots 8 bytes
+  from C, capacity u32 C+0x11940 (capped 9000); g = [h+0x178]: read lock [g+0]/[g+8], write lock [g+0x10], notify
+  [g+0x20]->vt[4](&{[h+0x158], [h+0x160], 0x11944}), unlock [g+0x18].
+- Local player id: offline the game resolves it to the byte at main+0x538e168 (0x2235d54's fallback, GOT 0x4ab5038,
+  2915 refs); that address is also the start of a table of PlayerId(i) (0x2573a50 walks 0x538e168+i), so it may just
+  be player 0. Unconfirmed for islands with more residents.
+- Thread (sonnet worker): 0x37ab1b0 is vtable slot +0x20 of an Lp::Sys controller object (0x4a628c0), polls every pad
+  once per call, no lock; not the vibration thread; caller not found. Peanuts runs DT_INIT inside nn::init::Start on
+  the thread that then runs nnMain (loader.c:1217), so the module compares nn::os::GetCurrentThread() in the hook with
+  the one at DT_INIT and changes pockets only when they match (logged).
+- Fruit counter: s32 at [[main+0x4ab4fb8]] + idx*0x13f0 + 8 (0..10; eat adds, clamped 0x221e35c; powered break -1
+  at 0x221e478), player there when u8 +0x13d4 and +0x13d6 are set. Player position: floats actor+0x6c8/0x6cc/0x6d0,
+  but no global path to the local actor found, so the 1-2 tile check is left out (README says so).
+- B1 build (2:46 PM, 37120-byte subsdk8, zip md5 06c1ce4904d2cafd7afdc275c338ca6d; rebuild 0.9 s): rocks vanilla
+  (only BuryItem written; DIG_B/C, sapling field kind and gate probe gone); scan every 16 hook calls lists rock tiles,
+  a gone tile + a fruit drop within 6 scans gives the rock item via 0x25738b0 with FreeParam 0x4d52<<16|day
+  (day = date of now-5 h, days since 2020-01-01); every 16 scans on the main thread a sweep clears stamped rock
+  items of another day from pockets (both) and storage of every holder (lock, notify, unlock only if locked, as
+  0x2573a50 does). B4: cap checked each scan. B5: table objects, kind array, rock rows re-checked each scan, off on
+  change. Test-only ini keys: kind_swap, any_thread.
+- Logs to look for: "local player", "hook thread .. init thread", "rock tile gone", "fruit power dropped",
+  "picked up item", "rock gone with no fruit drop", "game day", "day change: rock items removed".
+
 ## Next (Nov 30 10:45 AM)
 1. Round 10 when the lead says it is my turn (no build: subsdk8 unchanged, just Play; if the variant is not ready use
    "Rebuild with mods"): shake a tree, pick up and eat the fruit, dig a rock, pockets, plant. Restore to 0226.
