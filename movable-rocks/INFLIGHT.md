@@ -226,6 +226,42 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   again (same brief: notes folder movable-rocks-r10-brief.md). Worker tip from the lead: put the tool away with a SHORT
   D-pad Down tap (a 40-frame hold toggles outfit-swap's wet suit), face the trunk from the south, A shakes, Y picks up.
 
+## Lead's offline review (Nov 30, 1:59 PM; no Thor) - read before round 10
+Findings on 5af9848 (mr.c lines). CONFIRMED = seen in rounds 6-9; the rest are code reads.
+- B1 HIGH, CONFIRMED (mr.c:177-180): every rock row gets the sapling field kind for good, so the shovel digs any rock
+  with no fruit, and rocks can no longer be hit for materials or the money rock. Breaks the prompt's "rock hitting
+  still works" and the owner's "pick-up only after eating fruit".
+- B2 HIGH, CONFIRMED (mr.c:290): plantable needs n < max_rocks, default 6, but the test island has 7 rocks, so after a
+  dig the count is 6 and the dug rock can never be replanted. Default the cap to the island's own count at load (or
+  n <= cap), not a fixed 6.
+- B3 MED (mr.c:210-239): only field layer 0 is counted, so dig, keep the item, the spawner refills: unlimited rocks
+  (items sell for 888). Owner's decision below.
+- B4 MED (mr.c:288-293): the cap is re-checked every 64 hook calls (~1 s), so quick plants at max-1 overshoot. Check
+  at plant time instead, or after every plant.
+- B5 MED (mr.c:171,125): kind cache and FG row pointers cached once, never re-checked, g_state never resets; a table
+  reload makes set_plantable (mr.c:243) write freed memory.
+- B6 MED (mr.c:200-239): the count walks the live map from the npad thread, unlocked; island travel can free it.
+- B7 MED (mr.c:92): `enabled = False`/`no` (not exact lowercase) falls back to 1. Parse case-insensitively.
+- B8 MED: save safety of a dug or replanted rock not shown (tree path may write growth params into the item; a vanilla
+  load of a pocket GardenEditStone not checked).
+- No-item cause (agent C, code read): with the gate off on the island, the raw field id 0xeb12-0xeb16 reaches the give
+  at 0x2226c70, which gives nothing. Deciding log line: hook 0x23c43c4 (or the bl at 0x23c4548 / 0x232da70) and log
+  [x20+0x38], the byte at +0x40 and s16 [[main+0x4ab6298]]. 0xeb12-0xeb16 = cause confirmed (fix: wrap 0x2226c70 and
+  swap the field id for the rock item, or call 0x114c1e8); 0xfffe or mode 3 = trace the sender; the rock item id = the
+  give refuses it.
+- Suggested design change for B1 (fits the owner's fruit rule, drops the sapling swap and B5/B6's table writes): hook
+  the vanilla fruit-powered rock break (fruit + shovel breaks a rock; 0x113fca0 maps field kind 0x2e to 14136, callers
+  0x13e1bc4, 0x13eac80, 0x13ec5b0 are candidates) so it gives the rock's GardenEditStone item instead of destroying it.
+  Without fruit, rocks behave as vanilla (hit for materials).
+
+## Owner's decision on rock refill (Nov 30, 1:55 PM)
+"vanilla refill but maybe have them disappear from inv/storage overnight or something? when the refill woulld happen".
+So: keep the game's overnight refill, and at that same day change remove carried rock items (the five GardenEditStone
+ids) from pockets and home storage (likely also dropped on the ground). That ends B3 and makes the count cap simple:
+a rock dug and not replanted the same day is gone by morning, replaced by the refill. Check first whether vanilla ever
+gives these items any other way (shop, recipe, gift); if it does, remove only as many as the refill adds. Say in the
+README that a carried rock vanishes at the day change.
+
 ## Next (Nov 30 10:45 AM)
 1. Round 10 when the lead says it is my turn (no build: subsdk8 unchanged, just Play; if the variant is not ready use
    "Rebuild with mods"): shake a tree, pick up and eat the fruit, dig a rock, pockets, plant. Restore to 0226.
