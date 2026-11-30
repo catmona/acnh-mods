@@ -92,8 +92,10 @@ def ips32(recs):
 
 class Module:
     """Layout: text [0, TEXT), ro [TEXT, TEXT+ro), data, bss. Text is assembled last; init sits at text+8."""
-    def __init__(self, text_max=0x10000):
-        self.text_max = text_max
+    # every segment is a fixed reserve, so the module's size never changes between builds: Peanuts' xmod layout
+    # (and with it main's rewrite key) stays the same and a round rebuilds only this module (acnh-mod-fast-iter a2)
+    def __init__(self, text_max=0x10000, ro_max=0x4000, data_max=0x1000, bss_max=0x1000):
+        self.text_max, self.ro_max, self.data_max, self.bss_max = text_max, ro_max, data_max, bss_max
         self.data_vars = {}       # name -> (size)
         self.bss_vars = {}
         self.strings = {}
@@ -133,17 +135,20 @@ class Module:
         # Peanuts maps modules in 16 KiB pages and seals [0, round_up_16K(text end)) read+execute: every segment
         # starts on a 16 KiB boundary (text_max is a multiple of 0x4000)
         assert TEXT % 0x4000 == 0
-        RO = TEXT; DATA = rup(TEXT + len(ro), 0x4000)
+        assert len(ro) <= self.ro_max and self.ro_max % 0x4000 == 0, f'ro {len(ro):#x} > {self.ro_max:#x}'
+        RO = TEXT; DATA = TEXT + self.ro_max
         self.addr = {}
         o = DATA
         for n, sz in self.data_vars.items():
             o = (o + 7) // 8 * 8; self.addr[n] = o; o += sz
-        DATA_END = rup(o)
+        assert o <= DATA + self.data_max, f'data {o - DATA:#x} > {self.data_max:#x}'
+        DATA_END = DATA + self.data_max
         o = DATA_END
         self.addr['module_object'] = o; o += 0x100
         for n, sz in self.bss_vars.items():
             o = (o + 15) // 16 * 16; self.addr[n] = o; o += sz
-        BSS_END = rup(o)
+        assert o <= DATA_END + self.bss_max, f'bss {o - DATA_END:#x} > {self.bss_max:#x}'
+        BSS_END = DATA_END + self.bss_max
         self.seg = dict(text=(0, TEXT), ro=(RO, DATA - RO), data=(DATA, DATA_END - DATA), bss=BSS_END - DATA_END)
         a = lambda x: RO + x
         mod0_abs = a(mod0)
