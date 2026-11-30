@@ -144,33 +144,82 @@ def main():
 
 
 def wait_frames(u, call, logs, build):
-    """The release cWait hook: a zeroed local player (index 0, as main's bss holds) with Down held logs exactly once,
-    on frame HOLD_FRAMES; a remote player (index 1) and a paused one ([+0x178] != 0) never log."""
+    """The release cWait hook against a fake local player (index 0, as main's bss holds), a fake wear struct at
+    SCR+0x5000 and a RequestAction stub that captures (id, 0x80 bytes of data) at CAP:
+    first frame logs ST; Down held fires once on frame HOLD_FRAMES (and skips that vanilla frame); put on, take off
+    with a slot the game emptied, take off with no record, a stale record; a remote or paused player never fires."""
+    from modkit import asm
     P = 0x7200000000
+    CAP = SCR + 0x7000
     u.mem_map(P, 0x4000)
     u.mem_write(SCR + 0x4158, struct.pack('<QQ', 0, SCR + 0x5000))
+    u.mem_write(MAIN + build.REQUEST_ACTION, asm(
+        f'movz x9, #{CAP & 0xffff:#x}\nmovk x9, #{CAP >> 32:#x}, lsl #32\nstr x1, [x9], #8\nmov x10, #0x80\n'
+        'cp:\nldrb w11, [x2], #1\nstrb w11, [x9], #1\nsubs x10, x10, #1\nb.ne cp\nret', 0))
+    W = SCR + 0x5000
+    off = dict(build.WEAR_SLOTS)
+    HDR = bytes(range(0xa0, 0xc0))
+    E = build.EMPTY
+
+    def wear(**slots):
+        for k, v in slots.items(): u.mem_write(W + off[int(k[1:])], struct.pack('<Q', v))
+
+    def get(slot): return struct.unpack('<Q', u.mem_read(W + off[slot], 8))[0]
     s = build.WAIT_SITE
 
     def run(n, idx=0, paused=0):
-        u.mem_write(P, b'\0' * 0x4000)
+        u.mem_write(P, b'\0' * 0x4000); u.mem_write(P + 0x18e0, HDR)
         u.mem_write(P + 0x1ee8, bytes([idx])); u.mem_write(P + 0x178, struct.pack('<I', paused))
+        u.mem_write(CAP, b'\0' * 0x88)
         logs.clear(); fired = []
         for f in range(1, n + 1):
             k = len(logs)
             call(MAIN + s, MAIN + s + 4, {0: P, 29: SCR + 0x8000})
-            if len(logs) > k: fired.append(f)
+            skipped = u.reg_read(UC_ARM64_REG_SP) == STACK + 0x80000
+            if len(logs) > k or skipped: fired.append((f, skipped))
         return fired
 
-    # the counter is shared (one local player), so each case starts from a release frame
-    def release():
+    def req():
+        d = bytes(u.mem_read(CAP, 0x88))
+        aid, d = struct.unpack_from('<Q', d)[0], d[8:]
+        n = d[0x68]
+        items = [(struct.unpack_from('<Q', d, 0x20 + 9 * i)[0], d[0x28 + 9 * i]) for i in range(n)]
+        return aid, items, struct.unpack_from('<Q', d, 0x69)[0], d[0x74], d[:0x20]
+
+    def hold():
         u.mem_write(BTNS, struct.pack('<Q', 0)); run(1); u.mem_write(BTNS, struct.pack('<Q', build.BTN_DOWN))
-    release(); f = run(2 * build.HOLD_FRAMES + 5)
-    print(f'cWait local, Down held: logged on frames {f}; {logs[0] if logs else None}')
-    assert f == [build.HOLD_FRAMES], f
-    release(); f = run(build.HOLD_FRAMES + 5, idx=1)
-    print(f'cWait remote player: logged on frames {f}'); assert not f
-    release(); f = run(build.HOLD_FRAMES + 5, paused=1)
-    print(f'cWait paused: logged on frames {f}'); assert not f
+        return run(build.HOLD_FRAMES + 5)
+
+    H = build.HOLD_FRAMES
+    outfit = dict(s2=0x1102, s3=0x1103, s4=E, s5=E, s6=0x1106, s7=0x1107, s8=0x1108, s10=0x110a)
+    wear(**outfit)
+    u.mem_write(BTNS, struct.pack('<Q', 0)); run(1)
+    print('first frame:', logs); assert len(logs) == 1 and 'ST pl=00' in logs[0] and '2:0211' in logs[0]
+    # put on
+    f = hold(); r = req()
+    print('put on: fired', f, '|', logs[-1]); print('  request', r[:4])
+    assert f == [(H, True)] and r[0] == 0x26 and r[1] == [(build.WETSUIT, 4)] and r[2] == build.WETSUIT
+    assert r[3] == 6 and r[4] == HDR
+    # the game wears it and (say) empties the top; the hat changes meanwhile
+    wear(s4=build.WETSUIT, s2=E, s6=0x1206)
+    f = hold(); r = req()
+    print('take off: fired', f, '|', logs[-1]); print('  request', r[:4])
+    assert f == [(H, True)] and r[1] == [(0x1102, 2), (E, 4)] and r[2] == 0x1102
+    # no record: only the suit comes off; a suit worn other ways is remembered for the next put on
+    wear(s4=0x32ab, s2=0x1102)
+    f = hold(); r = req()
+    print('no record: fired', f, '|', logs[-1]); assert r[1] == [(E, 4)] and r[2] == E
+    wear(s4=E)
+    hold(); r = req(); print('next put on wears the last suit:', r[1]); assert r[1] == [(0x32ab, 4)]
+    # stale: the suit came off some other way; the next take off has no record
+    run(2); print('suit not on yet:', logs); assert not any('record dropped' in l for l in logs)
+    wear(s4=0x32ab); run(1); wear(s4=E); run(2); print('stale:', logs)
+    assert any('record dropped' in l for l in logs)
+    wear(s4=0x32ab); hold(); r = req(); print('after stale:', r[1]); assert r[1] == [(E, 4)]
+    # remote and paused players
+    u.mem_write(BTNS, struct.pack('<Q', 0)); run(1); u.mem_write(BTNS, struct.pack('<Q', build.BTN_DOWN))
+    f = run(H + 5, idx=1); print('remote player: fired', f); assert not f
+    f = run(H + 5, paused=1); print('paused: fired', f); assert not f
     print('cWait checks pass')
 
 

@@ -20,7 +20,7 @@ from modkit import (Hook, Module, hook_words, ips32, check_main, mov_imm, addr, 
 
 SET = 'outfit-swap'
 TAG = '[outfit-swap] '
-VERSION = '0.1'
+VERSION = '0.2'
 
 # ---- shared assembly -------------------------------------------------------------------------------------------
 
@@ -188,6 +188,9 @@ class H:
     def flush(self): return self('bl lflush')
 
     def asm(self, ret=0):
+        """ret: the constant the handler returns, or 'slot': what the body stored at [sp, #RESULT] (0 unless
+        stored; non-zero makes the stub return from the hooked function instead of running it)."""
+        slot = ret == 'slot'
         return f'''
 h_{self.name}:
 stp x29, x30, [sp, #-0x60]!
@@ -197,20 +200,28 @@ stp x21, x22, [sp, #0x20]
 stp x23, x24, [sp, #0x30]
 stp x25, x26, [sp, #0x40]
 sub sp, sp, #0x400
+{f'str xzr, [sp, #{RESULT:#x}]' if slot else ''}
 mov x20, sp
 mov x19, sp
 mov x21, x0
 {addr_ld('x22', M.a('main_base'))}
 {chr(10).join(self.lines)}
+{f'ldr x9, [sp, #{RESULT:#x}]' if slot else f'mov x9, #{ret}'}
 add sp, sp, #0x400
 ldp x25, x26, [sp, #0x40]
 ldp x23, x24, [sp, #0x30]
 ldp x21, x22, [sp, #0x20]
 ldp x19, x20, [sp, #0x10]
 ldp x29, x30, [sp], #0x60
-mov x0, #{ret}
+mov x0, x9
 ret
 '''
+
+
+# a handler's 0x400-byte frame: log line from 0 up (keep lines under 0x300), BUF the 0x80-byte action data,
+# RESULT the return slot, then npad_call (0x3c0-0x3e7, 0x3f8) and the flag check name key (0x3e0) and index (0x3f0)
+BUF = 0x300
+RESULT = 0x3b8
 
 
 # ---- probe profile ---------------------------------------------------------------------------------------------
@@ -315,53 +326,134 @@ def ring_probe(name):
     return h
 
 
-# ---- release profile (read-only so far: no outfit request until the lead picks the design) ---------------------
+# ---- release profile: design A (wand-style, the lead 10:40 AM): no item moves, the vanilla OutfitChange action -----
 
 WAIT_SITE = 0x226af00             # the player's cWait (state 0x5) update: (player); per frame, only free and on land
 SAVE_ROOT = 0x54021a0             # main bss: the save root pointer OutfitItems passes to PLAYER_SAVE
 PLAYER_SAVE = 0x2483354           # (save root, const u8* player index, 1) -> the player's save record or 0
+REQUEST_ACTION = 0x2272704        # (player, id <= 0x148, data*): copies 0x7a bytes to player+0x1860, changes state
+ACT_OUTFIT = 0x26                 # OutfitChange: data +0x20 + 9i {Item u64, u8 slot} i < 8, +0x68 count,
+                                  # +0x69 Item featured, +0x74 flags (6 on the pocket Wear path)
 HOLD_FRAMES = 40                  # D-pad Down held this many cWait frames fires once
 BTN_DOWN = 0x8000                 # nn::hid NpadButton Down (bit 15)
-# wear struct = [record+0x158] + [record+0x160] (OutfitItems 0x232392c); OutfitItems slot -> offset, bytes
-WEAR_SLOTS = ((1, 0x0, 2), (2, 0x8b0, 8), (3, 0x8b8, 8), (4, 0x1190, 8), (5, 0x8c0, 8), (6, 0x1170, 8),
-              (7, 0x1178, 8), (8, 0x1180, 8), (10, 0x1188, 8))
+EMPTY = 0xfffe                    # an empty Item
+WETSUIT = 0x32aa                  # the wet suit the save's pocket Wear sent (round 2); a suit taken off replaces it
+SUIT_SLOT, SUIT_OFF = 4, 0x1190
+# wear struct = [record+0x158] + [record+0x160] (OutfitItems 0x232392c); OutfitItems slot -> offset. Slot 1 (+0x0)
+# and slot 9 (special items) are not garments; these 8 are the record
+WEAR_SLOTS = ((2, 0x8b0), (3, 0x8b8), (4, 0x1190), (5, 0x8c0), (6, 0x1170), (7, 0x1178), (8, 0x1180), (10, 0x1188))
 
 RELEASE_HOOKS = [
     Hook('Wait', WAIT_SITE, 'sub sp, sp, #0xa0', (0x222dee4, 0x22306b4, 0x2231e54), 'wait'),
 ]
 
 
+def worn(h):
+    """Log ' worn 2:<item> 3:<item> ...' from the wear struct in x26 (or ' worn=none')."""
+    p = h.p
+    h.p += 'w'
+    h.s(' worn')
+    h(f'cbz x26, {p}_noworn')
+    for slot, off in WEAR_SLOTS:
+        h.s(f' {slot}:')
+        h(mov_imm('x0', off), 'add x0, x26, x0', 'mov x1, #8', 'bl lbytes')
+    h(f'b {p}_worn', f'{p}_noworn:')
+    h.s('=none')
+    h(f'{p}_worn:')
+
+
+def is_empty(reg, out_label):
+    """b.eq out_label when the Item in reg is empty (uses w9, w11)."""
+    return [f'and w9, w{reg[1:]}, #0xffff', f'mov w11, #{EMPTY:#x}', 'cmp w9, w11', f'b.eq {out_label}']
+
+
 def release_handlers():
-    """cWait update: local player, not paused ([player+0x178] == 0, the vanilla early return), D-pad Down held
-    HOLD_FRAMES frames -> one line with the player index, HasGottenMarinesuit and the worn items."""
-    M.var('dn_n', 8, bss=True)
+    """cWait update of the local player, not paused ([player+0x178] != 0 is the vanilla early return):
+    - first frame after boot: one line with the worn items (ST)
+    - while our record is held: drop it once the suit slot is empty (taken off some other way)
+    - D-pad Down held HOLD_FRAMES frames, HasGottenMarinesuit set: suit slot empty -> record the 8 slots and wear the
+      suit; suit worn -> take it off, putting back from the record every slot the game emptied meanwhile (no
+      record: only the suit comes off). Logs DN with the worn items before, then ON / OFF n=<items sent>."""
+    for n, size in (('dn_n', 8), ('st_done', 8), ('rec_ok', 8), ('rec', 8 * len(WEAR_SLOTS)), ('last_suit', 8)):
+        M.var(n, size, bss=True)
     h = H('wait')
+    h.p = 'wt'
     h('ldr x23, [x21]', 'ldr w9, [x23, #0x178]', 'cbnz w9, wt_end',
       'mov w9, #0x1ee8', 'ldrb w24, [x23, x9]', 'cmp w24, #8', 'b.hs wt_end',
       mov_imm('x9', LOCAL_PLAYER), 'ldrb w9, [x22, x9]', 'cmp w9, w24', 'b.ne wt_end')
     npad_call(h, PLT_NPAD_FULLKEY, 0, 'x25')
     npad_call(h, PLT_NPAD_HANDHELD, 0x20, 'x26')
-    # held: count up; released: back to 0; fire on the frame the count reaches HOLD_FRAMES
+    # held: count up; released: back to 0; x25 = 1 on the frame the count reaches HOLD_FRAMES
     h('orr x25, x25, x26', addr('x9', M.a('dn_n')), 'ldr x10, [x9]', f'tst x25, #{BTN_DOWN:#x}',
-      'csinc x10, xzr, x10, eq', 'str x10, [x9]', f'cmp x10, #{HOLD_FRAMES}', 'b.ne wt_end')
-    # HasGottenMarinesuit for this player
-    h('strb w24, [sp, #0x3f0]', mov_imm('x9', GOT_NAMEKEY_VT), 'add x9, x22, x9', 'ldr x9, [x9]',
+      'csinc x10, xzr, x10, eq', 'str x10, [x9]', f'cmp x10, #{HOLD_FRAMES}', 'cset x25, eq')
+    # the wear struct is needed on the first frame, while a record is held, and on the firing frame:
+    # skip when st_done != 0 and rec_ok == 0 and x25 == 0
+    h(addr('x9', M.a('st_done')), 'ldr x10, [x9]', addr('x9', M.a('rec_ok')), 'ldr x11, [x9]',
+      'cmp x10, #0', 'ccmp x11, #0, #0, ne', 'ccmp x25, #0, #0, eq', 'b.eq wt_end')
+    h('strb w24, [sp, #0x3f0]', mov_imm('x9', SAVE_ROOT), 'ldr x0, [x22, x9]', 'add x1, sp, #0x3f0', 'mov w2, #1',
+      mov_imm('x9', PLAYER_SAVE), 'add x9, x22, x9', 'blr x9', 'mov x26, x0', 'cbz x26, wt_norec',
+      'ldp x9, x10, [x26, #0x158]', 'add x26, x9, x10', 'wt_norec:')
+    # first frame: ST line
+    h(addr('x9', M.a('st_done')), 'ldr x10, [x9]', 'cbnz x10, wt_st_done', 'mov x10, #1', 'str x10, [x9]')
+    h.s(TAG + 'ST pl=').hexr('x24', 2)
+    worn(h)
+    h.flush()
+    h('wt_st_done:')
+    # a held record whose suit came off some other way is stale
+    # (rec_ok 1 = recorded, 2 = the suit seen worn since: the action applies after our frame, so only an empty
+    # suit slot after it was seen worn is stale)
+    h(addr('x15', M.a('rec_ok')), 'ldr x10, [x15]', 'cbz x10, wt_rec_fresh', 'cbz x26, wt_rec_fresh',
+      mov_imm('x9', SUIT_OFF), 'ldr x11, [x26, x9]', *is_empty('x11', 'wt_rec_empty'),
+      'mov x10, #2', 'str x10, [x15]', 'b wt_rec_fresh',
+      'wt_rec_empty:', 'cmp x10, #2', 'b.ne wt_rec_fresh', 'str xzr, [x15]')
+    h.s(TAG + 'record dropped: the suit is off').flush()
+    h('wt_rec_fresh:', 'cbz x25, wt_end')
+    # HasGottenMarinesuit
+    h(mov_imm('x9', GOT_NAMEKEY_VT), 'add x9, x22, x9', 'ldr x9, [x9]',
       'add x9, x9, #0x10', mov_imm('x10', STR_MARINESUIT), 'add x10, x22, x10', 'add x11, sp, #0x3e0',
       'stp x9, x10, [x11]', 'add x0, sp, #0x3f0', 'add x1, sp, #0x3e0', mov_imm('x9', FLAG_CHECK),
       'add x9, x22, x9', 'blr x9', 'and x25, x0, #0xff')
-    # the save record and its wear struct
-    h(mov_imm('x9', SAVE_ROOT), 'ldr x0, [x22, x9]', 'add x1, sp, #0x3f0', 'mov w2, #1', mov_imm('x9', PLAYER_SAVE),
-      'add x9, x22, x9', 'blr x9', 'mov x26, x0', 'cbz x26, wt_norec', 'ldp x9, x10, [x26, #0x158]',
-      'add x26, x9, x10', 'wt_norec:')
-    h.s('DN pl=').hexr('x24', 2).s(' mf=').hexr('x25', 2).s(' worn')
-    h('cbz x26, wt_noworn')
-    for slot, off, n in WEAR_SLOTS:
-        h.s(f' {slot}:')
-        h(mov_imm('x0', off), 'add x0, x26, x0', f'mov x1, #{n}', 'bl lbytes')
-    h('b wt_log', 'wt_noworn:')
-    h.s('=none')
+    h.s(TAG + 'DN pl=').hexr('x24', 2).s(' mf=').hexr('x25', 2)
+    worn(h)
+    h('cbz x26, wt_log', 'cbz x25, wt_log')
+    # the action data: header from player+0x18e0 (as the wand's requests), the rest zero, flags 6
+    h(f'add x12, sp, #{BUF:#x}', 'mov w9, #0x18e0', 'add x9, x23, x9', 'ldp x10, x11, [x9]', 'stp x10, x11, [x12]',
+      'ldp x10, x11, [x9, #0x10]', 'stp x10, x11, [x12, #0x10]',
+      *[f'stp xzr, xzr, [x12, #{o:#x}]' for o in range(0x20, 0x80, 0x10)], 'mov w9, #6', 'strb w9, [x12, #0x74]')
+    h(mov_imm('x9', SUIT_OFF), 'ldr x10, [x26, x9]', *is_empty('x10', 'wt_on'))
+    # take off: remember the suit, then the items
+    h(addr('x9', M.a('last_suit')), 'str x10, [x9]', 'mov x13, xzr', 'mov x14, xzr',
+      addr('x15', M.a('rec_ok')), 'ldr x10, [x15]', 'cbz x10, wt_off_norec', 'str xzr, [x15]')
+    for k, (slot, off) in enumerate(WEAR_SLOTS):
+        skip = f'wt_off_{slot}'
+        h(addr('x15', M.a('rec')), f'ldr x10, [x15, #{8 * k:#x}]')
+        if slot != SUIT_SLOT:      # put back only what the game emptied (a garment changed meanwhile stays)
+            h(mov_imm('x9', off), 'ldr x15, [x26, x9]', *is_empty('x15', f'{skip}_e'), f'b {skip}', f'{skip}_e:',
+              'cmp x15, x10', f'b.eq {skip}')
+        h('add x11, x12, #0x20', 'add x9, x13, x13, lsl #3', 'add x11, x11, x9', 'str x10, [x11]',
+          f'mov w9, #{slot}', 'strb w9, [x11, #8]', 'add x13, x13, #1', f'cbnz x14, {skip}',
+          *is_empty('x10', skip), 'mov x14, x10', f'{skip}:')
+    h('b wt_off_send', 'wt_off_norec:', f'mov x10, #{EMPTY:#x}', 'str x10, [x12, #0x20]', f'mov w9, #{SUIT_SLOT}',
+      'strb w9, [x12, #0x28]', 'mov x13, #1',
+      'wt_off_send:', 'cbnz x14, wt_off_feat', f'mov x14, #{EMPTY:#x}', 'wt_off_feat:',
+      'strb w13, [x12, #0x68]', 'stur x14, [x12, #0x69]', 'mov x25, x13')
+    h.s(' -> OFF n=').hexr('x25', 2)
+    h('b wt_send')
+    # put on: record the 8 slots, then the suit (the last one taken off, else WETSUIT)
+    h('wt_on:', addr('x15', M.a('rec')))
+    for k, (slot, off) in enumerate(WEAR_SLOTS):
+        h(mov_imm('x9', off), 'ldr x10, [x26, x9]', f'str x10, [x15, #{8 * k:#x}]')
+    h(addr('x15', M.a('rec_ok')), 'mov x10, #1', 'str x10, [x15]',
+      addr('x9', M.a('last_suit')), 'ldr x10, [x9]', 'cbnz x10, wt_on_suit', mov_imm('x10', WETSUIT), 'wt_on_suit:',
+      'str x10, [x12, #0x20]', f'mov w9, #{SUIT_SLOT}', 'strb w9, [x12, #0x28]', 'mov w9, #1',
+      'strb w9, [x12, #0x68]', 'stur x10, [x12, #0x69]')
+    h.s(' -> ON')
+    # send, and skip the vanilla update this frame so nothing else requests an action over ours
+    h('wt_send:', 'mov x0, x23', f'mov w1, #{ACT_OUTFIT:#x}', f'add x2, sp, #{BUF:#x}', mov_imm('x9', REQUEST_ACTION),
+      'add x9, x22, x9', 'blr x9', 'mov x9, #1', f'str x9, [sp, #{RESULT:#x}]')
     h('wt_log:').flush()
     h('wt_end:')
+    h.ret = 'slot'
     return [h]
 
 
@@ -370,7 +462,7 @@ PROFILES = {'probe': (PROBE_HOOKS, probe_handlers), 'release': (RELEASE_HOOKS, r
 
 def gen(hooks, handlers):
     """handlers() builds the handler bodies; it runs once per layout pass, so string addresses are current."""
-    return init(hooks) + LIB + ''.join(stub(i, h) for i, h in enumerate(hooks)) + ''.join(h.asm() for h in handlers())
+    return init(hooks) + LIB + ''.join(stub(i, h) for i, h in enumerate(hooks)) + ''.join(h.asm(getattr(h, 'ret', 0)) for h in handlers())
 
 
 def main():
