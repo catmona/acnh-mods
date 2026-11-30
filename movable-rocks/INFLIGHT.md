@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 10:10 AM)
+# Movable rocks - in flight (Nov 30, 2026, 10:15 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -156,10 +156,20 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   swap (logs `test: kind_swap 0`), and every plantable/rocks line is followed by `dig gate (index << 16 | bit) ..`.
   Fallback if neither: the module grants the rock item itself on a detected rock removal (needs the pocket address).
 
-- Round 8 (started 10:10 AM by the successor session, sonnet worker under the lock): kind_swap 0, max_rocks 7,
-  gate log. Results pending.
+- Round 8 attempt (10:02-10:12 AM, successor session's worker): NOT RUN. The Thor's lid was closed (logcat
+  "Screen ON while lid is closed -> false wake suppressed", lockNow by device_admin from about 10:06 AM), so every
+  wake went back to sleep within 2 s. Before state = round 7's (state/round8-before.txt); save on the device at
+  files/saves/01006F8002326000{,.work}, md5s = save-backup-0415. Restored: mod and env file removed, save untouched
+  (r8-restored.md5), r8-after.txt = before, asleep, unlocked. Ready to re-run: inst8/subsdk8, state/r8.ini,
+  r8-mod.json, r8-env.txt, tools/snap8.sh (records before/after). Both adb entries (726e787e USB,
+  192.168.1.53:33467) are the same Thor. The leftover `01006F8002326000-mod-ee5d2635406d-work` folder predates round 2;
+  leave it. Lead told at 10:15 AM; waiting for someone to open the lid.
+- Gate code checked (0x23c446c-0x23c448c): word [[main+0x4ac39f8] + idx*8 + 4] bit 0 (bit 0x20 of the set), idx =
+  s16 [main 0x4b487d4] (1487 code refs: a widely used global index, maybe the current player or map).
+- outfit-swap (2) (local_516bebad) will chain the same GetNpadStates slot main+0x4ae1260 from subsdk7; agreed at
+  10:12 AM (save-old-then-store, never restore, call the old one first). Call rate not measured (under about 32/s).
 
-## Next (Nov 30 5:40 AM; this session retired at its context limit, a successor carries on)
+## Next (Nov 30 10:15 AM; step 1 waits for the Thor lid to be opened)
 Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md.
 Thor lock released 5:40 AM; the Thor was restored and asleep after round 7.
 1. Thor round 8 (sonnet worker, under the lock): install out/subsdk8 (md5 6e4b4f28...; rebuild with `py tools/build.py`
