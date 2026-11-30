@@ -116,7 +116,7 @@ static char *put_d(char *p, u64 v) {
 }
 static void log2(const char *a, u64 v, const char *b, u64 w) {
     char buf[160]; char *p = put_s(buf, "[movable-rocks] "); p = put_s(p, a); p = put_x(p, v);
-    if (b) { p = put_s(p, b); p = put_x(p, w); }
+    if (b && *b) { p = put_s(p, b); p = put_x(p, w); }
     *p = 0; dbg(buf);
 }
 static int cfg_debug;   // ini `debug = 1` (not in the shipped ini): per-scan lines and the cost per minute
@@ -510,7 +510,7 @@ static void track_fruit(void) {
     if (f >= 0 && g_fruit >= 0 && f < g_fruit) {
         g_credits += g_fruit - f; g_credit_when = g_scans;
         DLOG("fruit power dropped to ", (u64)f, " credits ", (u64)g_credits);
-    } else if (f != g_fruit) DLOG("fruit power ", (u64)(s64)f, "", 0);
+    } else if (f != g_fruit) DLOG("fruit power ", (u64)(s64)f, 0, 0);
     g_fruit = f;
 }
 static void match_breaks(void) {
@@ -552,7 +552,7 @@ static void pass_end(int n) {
     int cap = cfg_max_rocks ? cfg_max_rocks : (seen_max > VANILLA_ROCKS ? seen_max : VANILLA_ROCKS);
     int on = n < 0 || n < cap;
     if (on != g_plantable) { set_plantable(on); g_plantable = on; log2("plantable ", (u64)on, " cap ", (u64)cap); }
-    if (n != g_rocks) { g_rocks = n; DLOG("rocks ", (u64)(s64)n, "", 0); }
+    if (n != g_rocks) { g_rocks = n; DLOG("rocks ", (u64)(s64)n, 0, 0); }
     if (n < 0 || !main_thread_ok()) return;
     // Day change: the day is read on each island load and every 16 passes (about 8 s); a new day (or a load) sweeps
     // every holder. In between, the local player's pockets (40 slots) are checked each pass, which catches a stale
