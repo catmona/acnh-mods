@@ -1,0 +1,212 @@
+// Movable rocks for Animal Crossing: New Horizons 3.0.3 (main build ff1d1c05670db6021c85b624a710b963).
+// Loads as exefs subsdk8. It writes no game code: at DT_INIT it wraps one GOT slot in main's data (the controller
+// read, called every frame) and chains to the old pointer. Once the game has loaded its tables it edits them in memory:
+//   - FgMainParam: each rock row (StoneA..E) gets a dig item, the matching vanilla GardenEditStone item, like a tree.
+//   - The item kind cache: the GardenEditStone items read as Kind_Tree, so the pocket offers Plant; while the island
+//     already holds max_rocks rocks they read as their own kind again and cannot be planted.
+// Settings: content:/movable-rocks.ini (romfs), read once the tables are loaded.
+
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned int u32;
+typedef unsigned long long u64;
+typedef long long s64;
+#define EXPORT __attribute__((visibility("default")))
+#define NOINLINE __attribute__((noinline))
+
+// ---- main offsets (3.0.3) ----
+#define OFF_EXPORT        0x320       // nndetailRoGetRoDataStart, a main export
+#define OFF_CHECKSTR      0x3f86dea   // "FgMainParam.bcsv" in main's rodata: checks the base and the game version
+#define GOT_NPAD_FULL     0x4ae1260   // nn::hid::GetNpadStates(NpadFullKeyState*, int, const u32&), PLT 0x3f05550
+#define GOT_PARAMS        0x4ab43c0   // &g_params; [g_params]+0x57e58 = FgMainParam table (code 0x21f5cd0)
+#define OFF_FG_IN_PARAMS  0x57e58
+#define GOT_ITEMPARAM     0x4ac0428   // &g_itemparam; [g_itemparam] = ItemParam table (code 0x21f5d7c)
+#define GOT_KINDCACHE     0x4ac00c8   // kind cache {u32 count; u16 *kinds at +8}, by ItemParam row (code 0x21f5e0c)
+// A loaded table: +0x1d8 u32 count, +0x1e0 row pointer array by (id - min id), +0x1f8 u16 min id.
+// A row's first u32 is its offset back to the bcsv header.
+#define FG_ROW_LEN        244
+#define IP_ROW_LEN        548
+#define FG_DIG_A          20          // u16: item a shovel dig gives (rocks: 0xfffe, none)
+#define FG_DIG_B          22
+#define FG_DIG_C          28
+#define FG_ID             44          // u16: this row's field item id
+#define TREE_REF_ITEM     2799        // PltOak4, a Kind_Tree item: its cached kind is the value to copy
+
+#define NROCK 5
+static const u16 ROCK_FG[NROCK]   = { 0xeb12, 0xeb13, 0xeb16, 0xeb15, 0xeb14 };  // StoneA, B, C, D, E
+static const u16 ROCK_ITEM[NROCK] = { 14136, 1142, 1144, 1146, 1147 };           // GardenEditStone, B, C, D, E
+
+// ---- freestanding helpers ----
+__attribute__((visibility("hidden"))) void *memcpy(void *d, const void *s, unsigned long n) { u8 *a = d; const u8 *b = s; while (n--) *a++ = *b++; return d; }
+__attribute__((visibility("hidden"))) void *memset(void *d, int c, unsigned long n) { u8 *a = d; while (n--) *a++ = (u8)c; return d; }
+static int streq_n(const char *a, const char *b, unsigned n) { while (n--) if (*a++ != *b++) return 0; return 1; }
+
+static void dbg(const char *s) {
+    u64 n = 0; while (s[n]) n++;
+    register const char *x0 __asm__("x0") = s;
+    register u64 x1 __asm__("x1") = n;
+    __asm__ volatile("svc #0x27" : "+r"(x0) : "r"(x1) : "memory");   // svcOutputDebugString
+}
+static char *put_s(char *p, const char *s) { while (*s) *p++ = *s++; return p; }
+static char *put_x(char *p, u64 v) {
+    char t[16]; int n = 0;
+    do { t[n++] = "0123456789abcdef"[v & 15]; v >>= 4; } while (v);
+    *p++ = '0'; *p++ = 'x'; while (n) *p++ = t[--n]; return p;
+}
+static void log2(const char *a, u64 v, const char *b, u64 w) {
+    char buf[160]; char *p = put_s(buf, "[movable-rocks] "); p = put_s(p, a); p = put_x(p, v);
+    if (b) { p = put_s(p, b); p = put_x(p, w); }
+    *p = 0; dbg(buf);
+}
+
+// ---- nn::fs, imported from the sdk ----
+typedef struct { void *h; } FileHandle;
+EXPORT u32 _ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci(FileHandle *out, const char *path, int mode);
+EXPORT u32 _ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE(s64 *out, FileHandle h);
+EXPORT u32 _ZN2nn2fs8ReadFileENS0_10FileHandleElPvm(FileHandle h, s64 off, void *buf, u64 size);
+EXPORT void _ZN2nn2fs9CloseFileENS0_10FileHandleE(FileHandle h);
+
+static int cfg_enabled = 1, cfg_max_rocks = 6;
+
+static int parse_int(const char *p, int def) {
+    while (*p == ' ' || *p == '\t' || *p == '=') p++;
+    if (streq_n(p, "true", 4) || streq_n(p, "on", 2)) return 1;
+    if (streq_n(p, "false", 5) || streq_n(p, "off", 3)) return 0;
+    if (*p < '0' || *p > '9') return def;
+    int v = 0; while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0');
+    return v;
+}
+static void read_ini(void) {
+    static char buf[2048];
+    FileHandle h;
+    if (_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci(&h, "content:/movable-rocks.ini", 1)) { dbg("[movable-rocks] no ini, defaults"); return; }
+    s64 size = 0;
+    if (_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE(&size, h) == 0 && size > 0) {
+        if (size > (s64)sizeof buf - 1) size = sizeof buf - 1;
+        if (_ZN2nn2fs8ReadFileENS0_10FileHandleElPvm(h, 0, buf, (u64)size) == 0) {
+            buf[size] = 0;
+            for (char *p = buf; *p;) {
+                while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+                if (streq_n(p, "enabled", 7)) cfg_enabled = parse_int(p + 7, 1);
+                else if (streq_n(p, "max_rocks", 9)) cfg_max_rocks = parse_int(p + 9, 6);
+                while (*p && *p != '\n') p++;
+            }
+        }
+    }
+    _ZN2nn2fs9CloseFileENS0_10FileHandleE(h);
+}
+
+// ---- game tables ----
+static u64 g_main;
+static u64 rd64(u64 a) { return *(volatile u64 *)a; }
+
+static u8 *row_of(u64 t, u32 id) {
+    u32 min = *(volatile u16 *)(t + 0x1f8), n = *(volatile u32 *)(t + 0x1d8);
+    if (id < min || id - min >= n) return 0;
+    u64 rows = rd64(t + 0x1e0);
+    return rows ? (u8 *)rd64(rows + 8ull * (id - min)) : 0;
+}
+static u8 *hdr_of(u8 *row) { u32 o = *(u32 *)row; return o ? row - o : 0; }
+static u32 row_len(u8 *row) { u8 *h = hdr_of(row); return h ? *(u32 *)(h + 4) : 0; }
+static int row_index(u8 *row) {   // as the game computes it (0x21f5dc4-0x21f5e04)
+    u8 *h = hdr_of(row); if (!h) return -1;
+    u32 len = *(u32 *)(h + 4); u16 nf = *(u16 *)(h + 8);
+    u8 *d = h + 8ull * nf + (h[0xa] ? 0x1c : 0xc);
+    if (!len || row < d) return -1;
+    return (int)((u64)(row - d) / len);
+}
+
+static u64 fg_table(void) {
+    u64 g = rd64(g_main + GOT_PARAMS); if (!g) return 0;
+    u64 p = rd64(g); if (!p) return 0;
+    return rd64(p + OFF_FG_IN_PARAMS);
+}
+static u64 ip_table(void) { u64 g = rd64(g_main + GOT_ITEMPARAM); return g ? rd64(g) : 0; }
+
+static u16 *g_kinds; static u32 g_nkinds;
+static int g_rock_kind_idx[NROCK];
+static u16 g_rock_kind_own[NROCK], g_tree_kind;
+
+static u8 *g_fgrow[NROCK];
+// All tables there and shaped as expected, the kind values found: 1. Not yet: 0. Wrong shape: -1. Writes nothing to the game.
+static int setup_tables(void) {
+    u64 fg = fg_table(), ip = ip_table(), kc = rd64(g_main + GOT_KINDCACHE);
+    if (!fg || !ip || !kc) return 0;
+    u32 nk = *(volatile u32 *)kc; u16 *kinds = (u16 *)rd64(kc + 8);
+    if (!nk || !kinds || !*(volatile u32 *)(fg + 0x1d8) || !*(volatile u32 *)(ip + 0x1d8)) return 0;
+    u8 *tree = row_of(ip, TREE_REF_ITEM);
+    if (!tree || row_len(tree) != IP_ROW_LEN) return -1;
+    int ti = row_index(tree); if (ti < 0 || (u32)ti >= nk) return -1;
+    for (int i = 0; i < NROCK; i++) {
+        u8 *f = row_of(fg, ROCK_FG[i]);
+        if (!f || row_len(f) != FG_ROW_LEN || *(u16 *)(f + FG_ID) != ROCK_FG[i]) return -1;
+        g_fgrow[i] = f;
+        u8 *it = row_of(ip, ROCK_ITEM[i]);
+        if (!it || row_len(it) != IP_ROW_LEN || *(u16 *)(it + 280) != ROCK_ITEM[i]) return -1;
+        int k = row_index(it); if (k < 0 || (u32)k >= nk) return -1;
+        g_rock_kind_idx[i] = k; g_rock_kind_own[i] = kinds[k];
+    }
+    g_kinds = kinds; g_nkinds = nk; g_tree_kind = kinds[ti];
+    return 1;
+}
+static void patch_rows(void) {
+    for (int i = 0; i < NROCK; i++) {
+        *(u16 *)(g_fgrow[i] + FG_DIG_A) = ROCK_ITEM[i];
+        *(u16 *)(g_fgrow[i] + FG_DIG_B) = 0xfffe;
+        *(u16 *)(g_fgrow[i] + FG_DIG_C) = ROCK_ITEM[i];
+    }
+    log2("rock rows patched; tree kind ", g_tree_kind, " rock item kind ", g_rock_kind_own[0]);
+}
+
+// Rocks on the island now, or -1 while unknown (planting is then allowed). Not wired yet: see INFLIGHT.md.
+static int field_rock_count(void) { return -1; }
+
+static void set_plantable(int on) {
+    for (int i = 0; i < NROCK; i++) g_kinds[g_rock_kind_idx[i]] = on ? g_tree_kind : g_rock_kind_own[i];
+}
+
+// ---- the per-frame hook ----
+typedef u64 (*npad_fn)(void *, s64, const void *);
+static npad_fn g_npad_orig;
+static int g_state;           // 0 waiting for the tables, 1 running, -1 off
+static u32 g_calls, g_busy;
+static int g_plantable = -1;
+
+static NOINLINE void tick(void) {
+    if (g_state < 0 || (++g_calls & 15)) return;
+    if (__atomic_exchange_n(&g_busy, 1, __ATOMIC_ACQUIRE)) return;
+    if (g_state == 0) {
+        int r = setup_tables();
+        if (r < 0) { dbg("[movable-rocks] tables not as expected: off"); g_state = -1; }
+        else if (r > 0) {
+            read_ini();
+            log2("enabled ", (u64)cfg_enabled, " max_rocks ", (u64)cfg_max_rocks);
+            if (!cfg_enabled) { dbg("[movable-rocks] off by ini"); g_state = -1; }
+            else { patch_rows(); g_state = 1; }
+        }
+    }
+    if (g_state == 1) {
+        int n = field_rock_count();
+        int on = n < 0 || n < cfg_max_rocks;
+        if (on != g_plantable) { set_plantable(on); g_plantable = on; log2("plantable ", (u64)on, " rocks ", (u64)(s64)n); }
+    }
+    __atomic_store_n(&g_busy, 0, __ATOMIC_RELEASE);
+}
+static u64 npad_hook(void *states, s64 count, const void *id) {
+    u64 r = g_npad_orig(states, count, id);
+    tick();
+    return r;
+}
+
+// ---- DT_INIT ----
+extern EXPORT char nndetailRoGetRoDataStart[];
+__attribute__((visibility("hidden"))) void mr_init(void) {
+    u64 base = (u64)nndetailRoGetRoDataStart - OFF_EXPORT;
+    if (!streq_n((const char *)(base + OFF_CHECKSTR), "FgMainParam.bcsv", 17)) { dbg("[movable-rocks] not ACNH 3.0.3 main: off"); return; }
+    g_main = base;
+    u64 *slot = (u64 *)(base + GOT_NPAD_FULL);
+    if (!*slot) { dbg("[movable-rocks] npad slot empty: off"); return; }
+    g_npad_orig = (npad_fn)*slot;
+    *slot = (u64)npad_hook;
+    log2("main ", base, " npad was ", (u64)g_npad_orig);
+}
