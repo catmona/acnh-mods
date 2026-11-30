@@ -147,7 +147,8 @@ def wait_frames(u, call, logs, build):
     """The release cWait hook against a fake local player (index 0, as main's bss holds), a fake wear struct at
     SCR+0x5000 and a RequestAction stub that captures (id, 0x80 bytes of data) at CAP:
     first frame logs ST; Down held fires once on frame HOLD_FRAMES (and skips that vanilla frame); put on, take off
-    with a slot the game emptied, take off with no record, a stale record; a remote or paused player never fires."""
+    only the suit it put on (anything else in the suit slot stays), a stale record; a remote or paused player never
+    fires."""
     from modkit import asm
     P = 0x7200000000
     CAP = SCR + 0x7000
@@ -200,22 +201,21 @@ def wait_frames(u, call, logs, build):
     print('put on: fired', f, '|', logs[-1]); print('  request', r[:4])
     assert f == [(H, True)] and r[0] == 0x26 and r[1] == [(build.WETSUIT, 4)] and r[2] == build.WETSUIT
     assert r[3] == 6 and r[4] == HDR
-    # the game wears it and (say) empties the top; the hat changes meanwhile
-    wear(s4=build.WETSUIT, s2=E, s6=0x1206)
+    # the game wears it (flag bits above the id may differ); take off sends only the suit slot
+    wear(s4=build.WETSUIT | 0x1000000)
     f = hold(); r = req()
     print('take off: fired', f, '|', logs[-1]); print('  request', r[:4])
-    assert f == [(H, True)] and r[1] == [(0x1102, 2), (E, 4)] and r[2] == 0x1102
-    # no record: only the suit comes off; a suit worn other ways is remembered for the next put on
-    wear(s4=0x32ab, s2=0x1102)
+    assert f == [(H, True)] and r[1] == [(E, 4)] and r[2] == E
+    # not ours (no record, e.g. a suit or one-piece worn from the pockets): nothing sent, vanilla frame runs
+    wear(s4=0x32ab)
     f = hold(); r = req()
-    print('no record: fired', f, '|', logs[-1]); assert r[1] == [(E, 4)] and r[2] == E
-    wear(s4=E)
-    hold(); r = req(); print('next put on wears the last suit:', r[1]); assert r[1] == [(0x32ab, 4)]
-    # stale: the suit came off some other way; the next take off has no record
-    run(2); print('suit not on yet:', logs); assert not any('record dropped' in l for l in logs)
-    wear(s4=0x32ab); run(1); wear(s4=E); run(2); print('stale:', logs)
-    assert any('record dropped' in l for l in logs)
-    wear(s4=0x32ab); hold(); r = req(); print('after stale:', r[1]); assert r[1] == [(E, 4)]
+    print('not ours: fired', f, '|', logs[-1]); assert f == [(H, False)] and r[0] == 0 and 'not ours' in logs[-1]
+    # a different item in the slot while a record is held: left on too
+    wear(s4=E); hold(); wear(s4=0x2b00)
+    f = hold(); r = req(); print('other item over ours:', f, r[0]); assert f == [(H, False)] and r[0] == 0
+    # stale: our suit came off some other way; the same suit worn again from the pockets is not taken off
+    wear(s4=E); run(2); print('stale:', logs); assert any('record dropped' in l for l in logs)
+    wear(s4=build.WETSUIT); f = hold(); r = req(); print('after stale:', f, r[0]); assert r[0] == 0
     # remote and paused players
     u.mem_write(BTNS, struct.pack('<Q', 0)); run(1); u.mem_write(BTNS, struct.pack('<Q', build.BTN_DOWN))
     f = run(H + 5, idx=1); print('remote player: fired', f); assert not f

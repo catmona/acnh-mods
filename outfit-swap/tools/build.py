@@ -21,7 +21,7 @@ from modkit import (Hook, Module, hook_words, ips32, check_main, mov_imm, addr, 
 
 SET = 'outfit-swap'
 TAG = '[outfit-swap] '
-VERSION = '0.2'
+VERSION = '0.3'
 
 # ---- shared assembly -------------------------------------------------------------------------------------------
 
@@ -375,7 +375,7 @@ def release_handlers():
     - D-pad Down held HOLD_FRAMES frames, HasGottenMarinesuit set: suit slot empty -> record the 8 slots and wear the
       suit; suit worn -> take it off, putting back from the record every slot the game emptied meanwhile (no
       record: only the suit comes off). Logs DN with the worn items before, then ON / OFF n=<items sent>."""
-    for n, size in (('dn_n', 8), ('st_done', 8), ('rec_ok', 8), ('rec', 8 * len(WEAR_SLOTS)), ('last_suit', 8)):
+    for n, size in (('dn_n', 8), ('st_done', 8), ('rec_ok', 8), ('ours', 8)):
         M.var(n, size, bss=True)
     h = H('wait')
     h.p = 'wt'
@@ -422,30 +422,22 @@ def release_handlers():
       'ldp x10, x11, [x9, #0x10]', 'stp x10, x11, [x12, #0x10]',
       *[f'stp xzr, xzr, [x12, #{o:#x}]' for o in range(0x20, 0x80, 0x10)], 'mov w9, #6', 'strb w9, [x12, #0x74]')
     h(mov_imm('x9', SUIT_OFF), 'ldr x10, [x26, x9]', *is_empty('x10', 'wt_on'))
-    # take off: remember the suit, then the items
-    h(addr('x9', M.a('last_suit')), 'str x10, [x9]', 'mov x13, xzr', 'mov x14, xzr',
-      addr('x15', M.a('rec_ok')), 'ldr x10, [x15]', 'cbz x10, wt_off_norec', 'str xzr, [x15]')
-    for k, (slot, off) in enumerate(WEAR_SLOTS):
-        skip = f'wt_off_{slot}'
-        h(addr('x15', M.a('rec')), f'ldr x10, [x15, #{8 * k:#x}]')
-        if slot != SUIT_SLOT:      # put back only what the game emptied (a garment changed meanwhile stays)
-            h(mov_imm('x9', off), 'ldr x15, [x26, x9]', *is_empty('x15', f'{skip}_e'), f'b {skip}', f'{skip}_e:',
-              'cmp x15, x10', f'b.eq {skip}')
-        h('add x11, x12, #0x20', 'add x9, x13, x13, lsl #3', 'add x11, x11, x9', 'str x10, [x11]',
-          f'mov w9, #{slot}', 'strb w9, [x11, #8]', 'add x13, x13, #1', f'cbnz x14, {skip}',
-          *is_empty('x10', skip), 'mov x14, x10', f'{skip}:')
-    h('b wt_off_send', 'wt_off_norec:', f'mov x10, #{EMPTY:#x}', 'str x10, [x12, #0x20]', f'mov w9, #{SUIT_SLOT}',
-      'strb w9, [x12, #0x28]', 'mov x13, #1',
-      'wt_off_send:', 'cbnz x14, wt_off_feat', f'mov x14, #{EMPTY:#x}', 'wt_off_feat:',
-      'strb w13, [x12, #0x68]', 'stur x14, [x12, #0x69]', 'mov x25, x13')
-    h.s(' -> OFF n=').hexr('x25', 2)
-    h('b wt_send')
-    # put on: record the 8 slots, then the suit (the last one taken off, else WETSUIT)
-    h('wt_on:', addr('x15', M.a('rec')))
-    for k, (slot, off) in enumerate(WEAR_SLOTS):
-        h(mov_imm('x9', off), 'ldr x10, [x26, x9]', f'str x10, [x15, #{8 * k:#x}]')
-    h(addr('x15', M.a('rec_ok')), 'mov x10, #1', 'str x10, [x15]',
-      addr('x9', M.a('last_suit')), 'ldr x10, [x9]', 'cbnz x10, wt_on_suit', mov_imm('x10', WETSUIT), 'wt_on_suit:',
+    # take off: only the suit this mod put on (same item id, record still held). Anything else in the slot (a suit
+    # worn from the pockets, a one-piece if the game keeps it there) stays: WearItem only overwrites, so emptying
+    # the slot would delete it. The game keeps the other garments under the suit (round 5), so only the suit slot
+    # is sent.
+    h(addr('x15', M.a('rec_ok')), 'ldr x11, [x15]', 'cbz x11, wt_notours',
+      addr('x9', M.a('ours')), 'ldr x11, [x9]', 'and w9, w10, #0xffff', 'and w11, w11, #0xffff', 'cmp w9, w11',
+      'b.ne wt_notours', 'str xzr, [x15]',
+      f'mov x10, #{EMPTY:#x}', 'str x10, [x12, #0x20]', f'mov w9, #{SUIT_SLOT}', 'strb w9, [x12, #0x28]',
+      'mov w9, #1', 'strb w9, [x12, #0x68]', 'stur x10, [x12, #0x69]')
+    h.s(' -> OFF')
+    h('b wt_send', 'wt_notours:')
+    h.s(' -> not ours, left on')
+    h('b wt_log')
+    # put on: the default wet suit, remembered as ours
+    h('wt_on:', mov_imm('x10', WETSUIT), addr('x9', M.a('ours')), 'str x10, [x9]',
+      addr('x15', M.a('rec_ok')), 'mov x11, #1', 'str x11, [x15]',
       'str x10, [x12, #0x20]', f'mov w9, #{SUIT_SLOT}', 'strb w9, [x12, #0x28]', 'mov w9, #1',
       'strb w9, [x12, #0x68]', 'stur x10, [x12, #0x69]')
     h.s(' -> ON')

@@ -20,19 +20,18 @@ version it does nothing.
 
 ## Use
 
-- Stand still on land with nothing open, then hold D-pad Down for about a second and a half (40 frames). It fires once
-  per hold.
+- Stand still on land with nothing open, then hold D-pad Down for 40 frames (about 1.3 seconds at the game's 30 fps,
+  0.7 seconds at 60). It fires once per hold.
 - You need the wet suit unlocked (the game's own `HasGottenMarinesuit` flag, set once you have had one); before that,
   holding Down does nothing.
-- **Put on:** the mod remembers the 8 clothing slots you wear, then wears the wet suit through the game's own outfit
-  change (the same one the pockets' Wear uses). It wears the last suit you took off with the mod, or the default wet
-  suit.
-- **Take off:** it takes the suit off and puts back each piece the game took off when the suit went on. A piece you
-  changed meanwhile stays as you set it. If the mod has no record (you put the suit on some other way, or restarted),
-  only the suit comes off.
+- **Put on:** it wears the default wet suit through the game's own outfit change (the same one the pockets' Wear
+  uses). The game keeps your clothes under it.
+- **Take off:** it takes off only the suit it put on, and your clothes show again. A suit you put on from your
+  pockets, or anything else in that slot, stays on: take it off in the pockets as usual. After a restart the mod no
+  longer knows its suit, so take that one off in the pockets too.
 
 No items are added to or taken from your pockets, storage or dresser: the mod only asks the game to change what you
-wear. The record lives in memory, so it is gone after a restart.
+wear. It never empties a slot it didn't fill, since the game's outfit change would delete what was there.
 
 ## How it works
 
@@ -47,13 +46,14 @@ code. Every site avoids the words Peanuts rewrites and the ones QoL Enhancements
 
 ## Tested
 
-On an AYN Thor (Peanuts Native, frame rate cap Game owned) next to QoL Enhancements, Jubbsticks' Additions, ACNH
+Release 0.2 on an AYN Thor (Peanuts Native, frame rate cap Game owned) next to QoL Enhancements, Jubbsticks' Additions, ACNH
 Combined 3.0.3, the memory fix and movable rocks: holding Down put the wet suit on, holding it again took it off
 and the character was back in the outfit worn before. The character stayed controllable throughout, the pockets
 held the same items afterwards, and Peanuts reported no code mismatch. The game keeps the other clothing slots as
 they were while the suit is on, so taking it off only has to empty the suit slot.
 
-Not yet tested on a Switch.
+0.3 (take off only its own suit, no outfit record) passes the selftest; not yet run on the Thor. Not yet tested on a
+Switch, where the debug log call (`svcOutputDebugString`) may not be allowed by the game's permissions.
 
 ## Limits
 
