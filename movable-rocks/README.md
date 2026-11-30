@@ -1,24 +1,31 @@
 # Movable rocks
 
-A code mod for ACNH 3.0.3 that lets you carry a rock to a new spot and plant it, as you would a tree.
-Rocks stay as they are in the game: a shovel or an axe only hits them. Eat a fruit and break a rock (the game's own
-fruit-powered break), and the rock goes into your pockets as a rock item; plant the item and the rock is back. The
-island keeps its rock limit: while it already has the most rocks it may hold (6, as in the game), a rock item can't be
-planted. A carried rock that isn't planted vanishes at the next day change (5 AM), as broken rocks do. An ini setting
-turns the mod off.
+A code mod for ACNH 3.0.3 that lets you dig a rock up and plant it somewhere else, as you would a tree.
+
+- **Dig up:** eat a fruit, then use the shovel on a rock on your own island. You get the tree's dig-up animation and
+  hold-up, and the rock goes into your pockets. It costs one fruit, as digging up a tree does.
+- **Plant:** pick the rock in your pockets and choose Plant. While the island already has its most rocks, Plant isn't
+  offered.
+- **Overnight:** a carried rock vanishes at the 5 AM day change, from pockets and home storage, when the game's own
+  rock refill happens.
+- **Otherwise as usual:** without fruit the shovel hits a rock as it always does. On a mystery island or any other
+  island, and while more than one player is present, a fruit-powered hit breaks the rock as it always does, and rocks
+  can only be planted on your own island.
+
+An ini setting turns the mod off.
 
 ## Install
 
 Build it (below) or download `movable-rocks.zip` from the [latest release](https://github.com/catmona/acnh-mods/releases/latest).
 
-- **Peanuts Native (Android):** add the zip as a mod for ACNH (Mods & Cheats > Add > Zip file).
+- **Peanuts Native (Android):** add the zip as a mod for ACNH (Mods & Cheats > Add > Zip file). Peanuts rebuilds the
+  game's code once, because the mod has a patch file.
 - **Switch (Atmosphere):** unzip it to the root of your SD card. It puts `subsdk8` in
-  `atmosphere/contents/01006F8002326000/exefs/` and `movable-rocks.ini` in `.../romfs/`.
+  `atmosphere/contents/01006F8002326000/exefs/`, `movable-rocks.ini` in `.../romfs/`, and the patch in
+  `atmosphere/exefs_patches/movable-rocks/`.
 
-Only for ACNH 3.0.3 (main build `ff1d1c05670db6021c85b624a710b963`). On any other version the mod checks main
-before it changes anything, and stays off.
-
-It uses the exefs slot `subsdk8`, so it goes with QoL Enhancements (`subsdk6`) and Outfit swap (`subsdk7`).
+Only for ACNH 3.0.3 (main build `ff1d1c05670db6021c85b624a710b963`). On any other version the patch file doesn't
+apply, and the module checks main before it changes anything and stays off.
 
 ## Settings
 
@@ -30,59 +37,57 @@ enabled = 1      ; 0: the game as it is
 max_rocks = 0    ; the most rocks the island may hold; 0 = the island's own count (at least 6)
 ```
 
+With `max_rocks = 0` the limit is the most rocks seen on your island since the game started, and never less than 6.
 The mod reads the ini once, when the game has loaded its tables.
 
 ## How it works
 
-The mod is an exefs module (`subsdk8`). It patches none of the game's code. Rocks already have a carryable item in the
-game's data (the GardenEditStone items, one per rock kind), and the field object table says what a shovel dig gives.
+Two parts: an exefs module (`subsdk8`) and a small IPS patch.
 
-- **Start:** at module start it finds main through one of main's exports and checks a string in main's read-only data
-  to be sure it is 3.0.3. It then wraps one function pointer in main's import table (`nn::hid::GetNpadStates`,
-  called every frame) so that it can run a little each frame. It chains to the original every time.
-- **Tables:** once the game has loaded `FgMainParam` and `ItemParam`, the mod checks their shape (row sizes, ids). For
-  each of the five rock objects, StoneA to StoneE, it writes the matching rock item into the row's BuryItem field, so
-  that planting that item places that rock. If the game ever reloads those tables, the mod stops writing.
-- **Pick-up:** about twice a second it lists the rocks on the main island, reading the field item layer through the
-  same objects the game's own tile read uses. When a rock is gone from the list and the local player's fruit power
-  went down by one within about 3 seconds, the rock was broken with fruit: the mod gives that player the rock's item
-  with the pockets' own add, inside the same lock and change notice the game uses, stamped with the day. A rock gone with no fruit used gives nothing. If the
-  pockets are full, the rock is lost, as in the game.
-- **Planting:** the game decides whether an item can be planted from its kind. The mod gives the five rock items the
-  tree kind, copied at run time from a tree item (Kind_Tree), so planting one places its rock.
-- **The limit:** on each count, when the island has `max_rocks` rocks, it gives the rock items their own kind back,
-  and they can't be planted until a rock is broken again.
-- **Day change:** every few seconds it works out the game day (the date at 5 AM). Rock items it gave on an earlier
-  day are removed from every player's pockets and home storage, with the game's own lock and change notice. Rock
-  items with no stamp (from anywhere else) are left alone.
-- **Threads:** pockets are changed only on the game's main thread (the one that started the module).
-- **Logs:** only events (start, a rock given, the limit reached or freed, a day-change removal, turning off).
-  `debug = 1` in the ini adds a line per change seen and the cost once a minute.
+- **The patch** turns one branch in the shovel's own tile check (`main+0x21f7e14`, the test for a fruit-powered hit on
+  a rock) into a jump to a few instructions placed in unused padding. They read one byte the module sets. Byte set: the
+  game takes its tree dig-up path with the rock's tile. Byte clear: the normal powered break. The axe, the net and
+  everything else never reach this code.
+- **The module** wraps the game's controller reads (all five controller styles) and chains to the originals. About
+  every 33 ms it does a small slice of work.
+- **The gate:** the byte is set only on your own island with one player present, and only if every patch word is in
+  place.
+- **Tables:** once the game has loaded `FgMainParam` and `ItemParam`, the module checks their shape. Each of the five
+  rock objects gets its rock item (a GardenEditStone item, which the game doesn't otherwise put in pockets) as its dig
+  item and its planted item. If the game ever reloads those tables, the module stops writing.
+- **Planting:** the five rock items read as tree items while you're on your island and it is below the limit, so the
+  pockets offer Plant. Otherwise they read as their own kind.
+- **Day change:** when the module sees the game day change, it removes every rock item from every player's pockets and
+  home storage, with the game's own lock and change notice, only on the game's main thread.
+- **Logs:** events only. `debug = 1` in the ini adds a line per change seen and the cost once a minute.
+
+## With other mods
+
+It uses the exefs slot `subsdk8`, next to QoL Enhancements (`subsdk6`) and Outfit swap (`subsdk7`). A static check
+found no overlap with QoL Enhancements for Peanuts, Peanuts' own code rewrites (30 and 60 fps), the banana tree fix,
+the memory fix, the 2x swim cheat or Outfit swap.
+
+| Mod | Words of `main` it uses |
+|---|---|
+| Movable rocks | `0x21f7e14`; padding `0x21f91b4`, `0x21f63f4`, `0x21fa4d4` (12 bytes each); data `0x5a05f80-0x5a05fff` |
+| Outfit swap | `0x226af00`; padding `0x222dee4`, `0x22306b4`, `0x2231e54`; data `0x5a05c00-0x5a05cff` |
 
 ## Cost
 
-Measured on an AYN Thor (Peanuts Native, the island loaded, `debug = 1`, three one-minute blocks): the controller
-read runs about once a frame, and the mod does work on every second call. That work averages 32 to 41 microseconds,
-at most 0.4 ms, about 0.1 % of a 30 fps frame on average. A whole pass over the island's tiles costs about 0.35 ms (at
-most 0.7 ms) but is split over 8 calls. On the other calls the mod only counts and returns. The pockets and storage
-sweep at an island load took 8 to 15 microseconds.
-
-With `DM_DBG=1` on Peanuts, the mod's log lines (all starting `[movable-rocks]`) show in the game log.
+(Filled in from the Thor test.)
 
 ## Tested
 
-(Filled in after the Thor test.)
+(Filled in from the Thor test.)
 
 ## Limits
 
-- The count is of the island the game treats as the current main field. On a mystery island tour, that may be the
-  tour island.
-- A rock item is planted by the game's tree planting, so where it may stand follows the tree rules.
-- A break is matched by the rock vanishing and the fruit power dropping, not by where the player stands (the mod has
-  no reliable way to read the player's position). A rock removed some other way at the same moment as a fruit-powered
-  hit on something else could give an item.
-- If the mod is removed while rock items are in pockets or storage, they stay ordinary rock items that can't be
-  planted and no longer vanish at the day change.
+- The day change is seen only while the game runs. A rock carried while the game was closed over 5 AM stays until the
+  next day change the module sees.
+- Rock items anywhere other than pockets and home storage (dropped on the ground, for example) aren't removed.
+- The day change removes every GardenEditStone item. No other source of them was found in the game's item, recipe,
+  remake or event flag tables; shop, mail and Nook Miles reward tables weren't checked.
+- Without the mod, rock items left in pockets or storage can't be planted and no longer vanish.
 
 ## Build
 
@@ -92,5 +97,6 @@ Needs Python 3 with `ziglang` and `pyelftools` (`py -m pip install --user ziglan
 py tools/build.py
 ```
 
-It writes `out/subsdk8` and `out/movable-rocks.zip`. Set `MR_OUT` to build somewhere else. Nothing in the build or the
-repo holds game code or game data; the offsets are in `src/mr.c` with the game functions they come from.
+It writes `out/subsdk8`, the IPS and `out/movable-rocks.zip`. Set `MR_OUT` to build somewhere else.
+`py tools/selftest.py <main.bin>` runs the patched instructions in an emulator (needs `unicorn`). Nothing in the build
+or the repo holds game code or game data; the offsets are in `src/mr.c` and `tools/build.py`.
