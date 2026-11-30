@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 4:20 AM)
+# Movable rocks - in flight (Nov 30, 2026, 4:06 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -104,12 +104,12 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   force-stopped Peanuts under the lock. Save backup now C:/Users/goldy/acnh-mods-test/save-backup-0353/; log in
   acnh-mods-test/state/r3-game.log, shots r3-*. Guesses: the tables are half built when first checked, or the romfs
   mods (Jubbsticks, ACNH-Combined) change ItemParam or FgMainParam row lengths or columns.
-- Round 4 build (4:20 AM): setup_tables now fails with a code and the value it saw (1 no tree row, 2 tree row len,
+- Round 4 build (4:06 AM): setup_tables now fails with a code and the value it saw (1 no tree row, 2 tree row len,
   3 tree index, 4 no fg row, 5 fg row len, 6 fg id, 7 no item row, 8 item row len, 9 item id, 10 item index) and
   retries for about 30 s before turning off; logs `table check failed: code .. saw ..` once and `tables fine after
   failed checks: ..` if it recovers. 5176-byte subsdk8.
 
-## Next (Nov 30 4:20 AM; the owner said "continue here", so this session keeps going)
+## Next (Nov 30 4:06 AM; the owner said "continue here", so this session keeps going)
 Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md (the lead also keeps it in acnh-mods/HANDOFF.md, "Ready prompt: movable rocks successor").
 1. Thor round 4 (same steps as round 3, shots `r4-*`, save backup save-backup-0353): read the failure code. Then fix
    the shape check (if the romfs mods change the layout, find columns by the bcsv header's field hashes) and dig and
