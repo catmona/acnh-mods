@@ -280,6 +280,11 @@ README that a carried rock vanishes at the day change.
   eaten (worker out of turns in the pockets: D-pad hold jumps 4 slots, a 0.03 s tap moves one). No dig. psdump: "short
   read at 0x0" (now reads whole pages and checks the "FgMainParam.bcsv" string first). Restored to 0226 (all 22 md5s
   checked), env removed, mod kept with inst10, asleep, unlocked. Round 10b brief (same file) adds a pockets guide.
+  TAINTED: movable-rocks-2's battery wait (same --who movable-rocks) also held the lock from 2:11 PM and its worker
+  drove the Thor at the same time (thor.py lock_take returns success when the lock names the same --who). Its report:
+  apple tree shaken, apple + branch picked up, the game died in the pockets about 2:20 PM (A on the branch, then B).
+  Input results of round 10 (cursor jumps, the crash, psdump) are unreliable; B2 log lines and the rebuild time stand.
+  This session now locks as --who movable-rocks-3. Round 10b: eat first, one input at a time; psdump left out.
 - Static research for B1 and the overnight removal: lead notes folder movable-rocks-b1-research.md. Fruit power not
   found statically (lead: find it by player-slot dumps in the round). 0x23c43c4 has one writable slot 0x49809d8
   (handler table 0x4980840) plus two direct bl callers; 0x2226c70 has no slot. Pockets/storage chain from
