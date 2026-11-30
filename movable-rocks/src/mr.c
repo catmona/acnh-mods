@@ -31,7 +31,8 @@ typedef signed char s8;
 #define MAIN_TEXT_END     0x3f07000   // end of main's code (vtable methods must be below it)
 #define MAIN_END          0x5a05a18   // end of main's data + bss (vtables must be in [MAIN_TEXT_END, MAIN_END))
 // The hook
-#define GOT_NPAD_FULL     0x4ae1260   // nn::hid::GetNpadStates(NpadFullKeyState*, int, const u32&), PLT 0x3f05550
+#define GOT_NPAD0         0x4ae1258   // nn::hid::GetNpadStates GOT slots: JoyDual, FullKey (PLT 0x3f05550), JoyLeft, JoyRight, Handheld
+#define NPAD_N            5
 // Tables. A loaded table: +0x1d8 u32 count, +0x1e0 row pointer array by (id - min id), +0x1f8 u16 min id; a row's
 // first u32 is its offset back to the bcsv header.
 #define G_FGMAIN          0x5050358   // the FgMainParam table object (its file name method 0x1143d64; set in 0x1130d30)
@@ -502,9 +503,9 @@ static void gate_update(void) {
 
 // ======== the per-frame hook ========
 typedef u64 (*npad_fn)(void *, s64, const void *);
-static npad_fn g_npad_orig;
+
 static int g_state;           // 0 waiting for the tables, 1 running, -1 off
-static u32 g_calls, g_busy, g_fails, g_scans, g_setup_wait;
+static u32 g_busy, g_fails, g_scans, g_setup_wait;
 static int g_plantable = -1, g_rocks = -2, g_pocket_rocks = -1;
 static int g_prev_ok, g_slice, g_pass_n, g_pass_wait;
 static int g_day = -2, g_thread_logged;
@@ -615,12 +616,24 @@ static NOINLINE void tick(void) {
     __atomic_store_n(&g_busy, 0, __ATOMIC_RELEASE);
 }
 
-// Called several times a frame. With nothing due (every other call, or the module off) it is a counter and a return.
-static u64 npad_hook(void *states, s64 count, const void *id) {
-    u64 r = g_npad_orig(states, count, id);
-    if (g_state >= 0 && (++g_calls & 1) == 0) { g_calls_min++; tick(); }
-    return r;
+// The game reads each pad with the GetNpadStates of its style (main 0x37ab234): JoyDual, FullKey, JoyLeft, JoyRight,
+// Handheld, whose GOT slots sit 8 bytes apart from GOT_NPAD0. All five are wrapped, each with its own original, so the
+// tick runs in handheld mode and with Joy-Cons too. The tick is paced by time (TICK_MS), not by calls, so the cost is
+// the same at 30 or 60 fps, with one pad or four, and when another mod adds its own pad reads.
+#define TICK_MS 33
+static npad_fn g_npad_orig_n[NPAD_N];
+static u64 g_tick_step, g_tick_next;
+static inline void maybe_tick(void) {
+    if (g_state < 0) return;
+    u64 now = (u64)nnosGetSystemTick();
+    if ((s64)(now - g_tick_next) < 0) return;
+    g_tick_next = now + g_tick_step;
+    g_calls_min++;
+    tick();
 }
+#define NPAD_HOOK(i) \
+    static u64 npad_hook##i(void *s, s64 c, const void *id) { u64 r = g_npad_orig_n[i](s, c, id); maybe_tick(); return r; }
+NPAD_HOOK(0) NPAD_HOOK(1) NPAD_HOOK(2) NPAD_HOOK(3) NPAD_HOOK(4)
 
 // ======== DT_INIT ========
 extern EXPORT char nndetailRoGetRoDataStart[];
@@ -631,9 +644,16 @@ __attribute__((visibility("hidden"))) void mr_init(void) {
     // DT_INIT runs on the thread that goes on to run nnMain (Peanuts: inside nn::init::Start, loader.c:1217), the
     // game's main thread. Pockets are changed only from it.
     g_init_thread = _ZN2nn2os16GetCurrentThreadEv();
-    u64 *slot = (u64 *)(base + GOT_NPAD_FULL);
-    if (!*slot) { dbg("[movable-rocks] npad slot empty: off"); return; }
-    g_npad_orig = (npad_fn)*slot;
-    *slot = (u64)npad_hook;
-    log2("main ", base, " npad was ", (u64)g_npad_orig);
+    g_tick_step = (u64)nnosGetSystemTickFrequency() * TICK_MS / 1000;
+    npad_fn hooks[NPAD_N] = { npad_hook0, npad_hook1, npad_hook2, npad_hook3, npad_hook4 };
+    int wrapped = 0;
+    for (int i = 0; i < NPAD_N; i++) {
+        u64 *slot = (u64 *)(base + GOT_NPAD0 + 8ull * i);
+        if (!*slot) continue;              // empty slot: that style is never called through it
+        g_npad_orig_n[i] = (npad_fn)*slot;
+        *slot = (u64)hooks[i];
+        wrapped++;
+    }
+    if (!wrapped) { dbg("[movable-rocks] npad slots empty: off"); return; }
+    log2("main ", base, " npad slots wrapped ", (u64)wrapped);
 }
