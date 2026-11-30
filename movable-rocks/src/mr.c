@@ -26,9 +26,9 @@ typedef long long s64;
 // A row's first u32 is its offset back to the bcsv header.
 #define FG_ROW_LEN        244
 #define IP_ROW_LEN        548
-#define FG_DIG_A          20          // u16: item a shovel dig gives (rocks: 0xfffe, none)
-#define FG_DIG_B          22
-#define FG_DIG_C          28
+#define FG_DIG_A          20          // u16: the item that becomes this object when planted (PltTreeOak0: PltOak0)
+#define FG_DIG_B          22          // u16: the item a shovel dig gives (PltTreeOak0: SeedOak; rocks: 0xfffe, none)
+#define FG_DIG_C          28          // u16: as FG_DIG_A
 #define FG_ID             44          // u16: this row's field item id
 #define TREE_REF_ITEM     2799        // PltOak4, a Kind_Tree item: its cached kind is the value to copy
 
@@ -172,7 +172,7 @@ static int setup_tables(void) {
 static void patch_rows(void) {
     for (int i = 0; i < NROCK; i++) {
         *(u16 *)(g_fgrow[i] + FG_DIG_A) = ROCK_ITEM[i];
-        *(u16 *)(g_fgrow[i] + FG_DIG_B) = 0xfffe;
+        *(u16 *)(g_fgrow[i] + FG_DIG_B) = ROCK_ITEM[i];
         *(u16 *)(g_fgrow[i] + FG_DIG_C) = ROCK_ITEM[i];
         g_fgkinds[g_rock_fgk_idx[i]] = g_sapling_fgk;
     }

@@ -132,9 +132,15 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   next stage for saplings; rocks have +32 = another rock id, +34 0xfffe).
   If growth turns rocks into other things, switch the kind only while a shovel is out (the held tool is not found yet).
 
+- Round 6 (4:59-5:12 AM): `rock field kind 0x2e now sapling field kind 0x1`; the shovel DUG the rock up (no clang,
+  dirt, hole; count 7 -> 6), but no item. Count lines: `plantable 0 rocks 6`, `rocks 7`, then 6 after the dig (7 rocks
+  as found, not checked why). FG columns, from the names: +20/+28 = the item that becomes this object when planted
+  (PltTreeOak0: PltOak0, Kind_Tree), +22 = the item a dig gives (SeedOak, Kind_TreeSeedling). The mod had set +22 to
+  0xfffe. Fixed: +22 = the rock item too (subsdk8 md5 df9972bf63229dc792998932d1042f76).
+
 ## Next (Nov 30 4:06 AM; the owner said "continue here", so this session keeps going)
 Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md (the lead also keeps it in acnh-mods/HANDOFF.md, "Ready prompt: movable rocks successor").
-1. Thor round 6 (sapling field kind build): dig a rock face-on, plant the item, try an axe on a rock; shots `r6-*`. Round 3 steps for reference:
+1. Thor round 7: dig (item expected), plant with the test ini max_rocks = 7 (the island had 7), axe on a rock; `r7-*`. Round 3 steps for reference:
    - record the state (mods, cap, packs, env file, save md5s); push mods/movable-rocks/ (exefs/subsdk8,
      romfs/movable-rocks.ini, mod.json order 5, enabled) and DM_DBG=1 in files/env-01006F8002326000.txt;
    - Play, wait for pack.tsv; quote `[movable-rocks]` lines; dig a rock, plant the item, shots;
