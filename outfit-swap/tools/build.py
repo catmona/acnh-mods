@@ -2,7 +2,8 @@
 
 Usage: build.py <profile> <out dir> [--main <decompressed main image>] [--peanuts-tables <dir>]
   profile  probe   logs the outfit-change path (RequestAction, OutfitChange, wear) with svc OutputDebugString
-           release the mod (not built yet)
+           release the mod; read-only so far: hold D-pad Down ~40 frames in cWait (local player) logs the
+                   player index, HasGottenMarinesuit and the worn items. No outfit request yet
   --main   the user's own main, decompressed (tools in acnh-qol-peanuts: nso.py). Checks every site and gap.
   --peanuts-tables  a folder with main.changed.tsv files (Peanuts' rewritten words) and qol_sites.tsv / qol_bindings.tsv
                     (QoL's patch sites and the run-time bindings its subsdk6 checks, 5 words each) to avoid.
@@ -314,7 +315,57 @@ def ring_probe(name):
     return h
 
 
-PROFILES = {'probe': (PROBE_HOOKS, probe_handlers)}
+# ---- release profile (read-only so far: no outfit request until the lead picks the design) ---------------------
+
+WAIT_SITE = 0x226af00             # the player's cWait (state 0x5) update: (player); per frame, only free and on land
+SAVE_ROOT = 0x54021a0             # main bss: the save root pointer OutfitItems passes to PLAYER_SAVE
+PLAYER_SAVE = 0x2483354           # (save root, const u8* player index, 1) -> the player's save record or 0
+HOLD_FRAMES = 40                  # D-pad Down held this many cWait frames fires once
+BTN_DOWN = 0x8000                 # nn::hid NpadButton Down (bit 15)
+# wear struct = [record+0x158] + [record+0x160] (OutfitItems 0x232392c); OutfitItems slot -> offset, bytes
+WEAR_SLOTS = ((1, 0x0, 2), (2, 0x8b0, 8), (3, 0x8b8, 8), (4, 0x1190, 8), (5, 0x8c0, 8), (6, 0x1170, 8),
+              (7, 0x1178, 8), (8, 0x1180, 8), (10, 0x1188, 8))
+
+RELEASE_HOOKS = [
+    Hook('Wait', WAIT_SITE, 'sub sp, sp, #0xa0', (0x222dee4, 0x22306b4, 0x2231e54), 'wait'),
+]
+
+
+def release_handlers():
+    """cWait update: local player, not paused ([player+0x178] == 0, the vanilla early return), D-pad Down held
+    HOLD_FRAMES frames -> one line with the player index, HasGottenMarinesuit and the worn items."""
+    M.var('dn_n', 8, bss=True)
+    h = H('wait')
+    h('ldr x23, [x21]', 'ldr w9, [x23, #0x178]', 'cbnz w9, wt_end',
+      'mov w9, #0x1ee8', 'ldrb w24, [x23, x9]', 'cmp w24, #8', 'b.hs wt_end',
+      mov_imm('x9', LOCAL_PLAYER), 'ldrb w9, [x22, x9]', 'cmp w9, w24', 'b.ne wt_end')
+    npad_call(h, PLT_NPAD_FULLKEY, 0, 'x25')
+    npad_call(h, PLT_NPAD_HANDHELD, 0x20, 'x26')
+    # held: count up; released: back to 0; fire on the frame the count reaches HOLD_FRAMES
+    h('orr x25, x25, x26', addr('x9', M.a('dn_n')), 'ldr x10, [x9]', f'tst x25, #{BTN_DOWN:#x}',
+      'csinc x10, xzr, x10, eq', 'str x10, [x9]', f'cmp x10, #{HOLD_FRAMES}', 'b.ne wt_end')
+    # HasGottenMarinesuit for this player
+    h('strb w24, [sp, #0x3f0]', mov_imm('x9', GOT_NAMEKEY_VT), 'add x9, x22, x9', 'ldr x9, [x9]',
+      'add x9, x9, #0x10', mov_imm('x10', STR_MARINESUIT), 'add x10, x22, x10', 'add x11, sp, #0x3e0',
+      'stp x9, x10, [x11]', 'add x0, sp, #0x3f0', 'add x1, sp, #0x3e0', mov_imm('x9', FLAG_CHECK),
+      'add x9, x22, x9', 'blr x9', 'and x25, x0, #0xff')
+    # the save record and its wear struct
+    h(mov_imm('x9', SAVE_ROOT), 'ldr x0, [x22, x9]', 'add x1, sp, #0x3f0', 'mov w2, #1', mov_imm('x9', PLAYER_SAVE),
+      'add x9, x22, x9', 'blr x9', 'mov x26, x0', 'cbz x26, wt_norec', 'ldp x9, x10, [x26, #0x158]',
+      'add x26, x9, x10', 'wt_norec:')
+    h.s('DN pl=').hexr('x24', 2).s(' mf=').hexr('x25', 2).s(' worn')
+    h('cbz x26, wt_noworn')
+    for slot, off, n in WEAR_SLOTS:
+        h.s(f' {slot}:')
+        h(mov_imm('x0', off), 'add x0, x26, x0', f'mov x1, #{n}', 'bl lbytes')
+    h('b wt_log', 'wt_noworn:')
+    h.s('=none')
+    h('wt_log:').flush()
+    h('wt_end:')
+    return [h]
+
+
+PROFILES = {'probe': (PROBE_HOOKS, probe_handlers), 'release': (RELEASE_HOOKS, release_handlers)}
 
 
 def gen(hooks, handlers):

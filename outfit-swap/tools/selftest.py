@@ -17,6 +17,7 @@ MAIN = 0x8000000000
 MOD = 0x9000000000
 STACK = 0x7000000000
 SCR = 0x7100000000
+BTNS = SCR + 0x3ff8                 # the buttons the FullKey stub reports
 
 
 def load_nso(p):
@@ -82,8 +83,16 @@ def main():
     # main functions the handlers call (imports and game code that needs a live game): return 0 here;
     # main GOT words they read: no game object, a scratch name-key vtable
     import build
-    for f in (build.PLT_NPAD_FULLKEY, build.PLT_NPAD_HANDHELD, build.FLAG_CHECK):
-        u.mem_write(MAIN + f, struct.pack('<II', 0xd2800000, 0xd65f03c0))      # mov x0, #0 ; ret
+    from modkit import asm
+    # GetNpadStates: FullKey reports the buttons in the word at BTNS (D-pad Down held to start; stub code is never
+    # rewritten after a run, since unicorn may keep running the old translation), Handheld nothing; the flag is set
+    u.mem_write(BTNS, struct.pack('<Q', build.BTN_DOWN))
+    u.mem_write(MAIN + build.PLT_NPAD_FULLKEY, asm(f'movz x9, #{BTNS & 0xffff:#x}\nmovk x9, #{BTNS >> 32:#x}, lsl #32\n'
+                                                   'ldr x9, [x9]\nstr x9, [x0, #8]\nmov x0, #1\nret', 0))
+    u.mem_write(MAIN + build.PLT_NPAD_HANDHELD, asm('mov x0, #0\nret', 0))
+    u.mem_write(MAIN + build.FLAG_CHECK, asm('mov x0, #1\nret', 0))
+    # the player save getter returns a fake record at SCR+0x4000 whose wear struct is SCR+0x5000 (0 + SCR+0x5000)
+    u.mem_write(MAIN + build.PLAYER_SAVE, asm(f'movz x0, #0x4000\nmovk x0, #{SCR >> 32:#x}, lsl #32\nret', 0))
     u.mem_write(MAIN + build.GOT_GAME, struct.pack('<Q', 0))
     u.mem_write(MAIN + build.GOT_NAMEKEY_VT, struct.pack('<Q', SCR))
     # the frame record hooked calls get in x29: [x29] -> the caller's record, whose return is main+0x123450
@@ -130,6 +139,39 @@ def main():
         sp = u.reg_read(UC_ARM64_REG_SP)
         # the displaced prologue moved sp: compare against the vanilla effect
         print(f'hooked main+{s:#x}: regs changed {bad or "none"}, sp delta {sp - sp0:#x}; log: {logs}')
+    if build.WAIT_SITE in hooksites:
+        wait_frames(u, call, logs, build)
+
+
+def wait_frames(u, call, logs, build):
+    """The release cWait hook: a zeroed local player (index 0, as main's bss holds) with Down held logs exactly once,
+    on frame HOLD_FRAMES; a remote player (index 1) and a paused one ([+0x178] != 0) never log."""
+    P = 0x7200000000
+    u.mem_map(P, 0x4000)
+    u.mem_write(SCR + 0x4158, struct.pack('<QQ', 0, SCR + 0x5000))
+    s = build.WAIT_SITE
+
+    def run(n, idx=0, paused=0):
+        u.mem_write(P, b'\0' * 0x4000)
+        u.mem_write(P + 0x1ee8, bytes([idx])); u.mem_write(P + 0x178, struct.pack('<I', paused))
+        logs.clear(); fired = []
+        for f in range(1, n + 1):
+            k = len(logs)
+            call(MAIN + s, MAIN + s + 4, {0: P, 29: SCR + 0x8000})
+            if len(logs) > k: fired.append(f)
+        return fired
+
+    # the counter is shared (one local player), so each case starts from a release frame
+    def release():
+        u.mem_write(BTNS, struct.pack('<Q', 0)); run(1); u.mem_write(BTNS, struct.pack('<Q', build.BTN_DOWN))
+    release(); f = run(2 * build.HOLD_FRAMES + 5)
+    print(f'cWait local, Down held: logged on frames {f}; {logs[0] if logs else None}')
+    assert f == [build.HOLD_FRAMES], f
+    release(); f = run(build.HOLD_FRAMES + 5, idx=1)
+    print(f'cWait remote player: logged on frames {f}'); assert not f
+    release(); f = run(build.HOLD_FRAMES + 5, paused=1)
+    print(f'cWait paused: logged on frames {f}'); assert not f
+    print('cWait checks pass')
 
 
 def _recs(ips):
