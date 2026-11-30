@@ -128,22 +128,30 @@ static int g_rock_kind_idx[NROCK];
 static u16 g_rock_kind_own[NROCK], g_tree_kind;
 
 static u8 *g_fgrow[NROCK];
-// All tables there and shaped as expected, the kind values found: 1. Not yet: 0. Wrong shape: -1. Writes nothing to the game.
+static u64 g_why;   // the value behind the last failed check, for the log
+#define FAIL(code, v) do { g_why = (u64)(v); return -(code); } while (0)
+// All tables there and shaped as expected, the kind values found: 1. Not yet: 0. A check failed: -code (g_why says
+// what it saw); the caller retries for a while, since a table can be half filled while it loads. Writes nothing.
 static int setup_tables(void) {
     u64 fg = fg_table(), ip = ip_table(), kc = rd64(g_main + GOT_KINDCACHE);
     if (!fg || !ip || !kc) return 0;
     u32 nk = *(volatile u32 *)kc; u16 *kinds = (u16 *)rd64(kc + 8);
     if (!nk || !kinds || !*(volatile u32 *)(fg + 0x1d8) || !*(volatile u32 *)(ip + 0x1d8)) return 0;
     u8 *tree = row_of(ip, TREE_REF_ITEM);
-    if (!tree || row_len(tree) != IP_ROW_LEN) return -1;
-    int ti = row_index(tree); if (ti < 0 || (u32)ti >= nk) return -1;
+    if (!tree) FAIL(1, *(volatile u32 *)(ip + 0x1d8));
+    if (row_len(tree) != IP_ROW_LEN) FAIL(2, row_len(tree));
+    int ti = row_index(tree); if (ti < 0 || (u32)ti >= nk) FAIL(3, ((u64)(u32)ti << 32) | nk);
     for (int i = 0; i < NROCK; i++) {
         u8 *f = row_of(fg, ROCK_FG[i]);
-        if (!f || row_len(f) != FG_ROW_LEN || *(u16 *)(f + FG_ID) != ROCK_FG[i]) return -1;
+        if (!f) FAIL(4, ((u64)i << 32) | *(volatile u32 *)(fg + 0x1d8));
+        if (row_len(f) != FG_ROW_LEN) FAIL(5, ((u64)i << 32) | row_len(f));
+        if (*(u16 *)(f + FG_ID) != ROCK_FG[i]) FAIL(6, ((u64)i << 32) | *(u16 *)(f + FG_ID));
         g_fgrow[i] = f;
         u8 *it = row_of(ip, ROCK_ITEM[i]);
-        if (!it || row_len(it) != IP_ROW_LEN || *(u16 *)(it + 280) != ROCK_ITEM[i]) return -1;
-        int k = row_index(it); if (k < 0 || (u32)k >= nk) return -1;
+        if (!it) FAIL(7, i);
+        if (row_len(it) != IP_ROW_LEN) FAIL(8, ((u64)i << 32) | row_len(it));
+        if (*(u16 *)(it + 280) != ROCK_ITEM[i]) FAIL(9, ((u64)i << 32) | *(u16 *)(it + 280));
+        int k = row_index(it); if (k < 0 || (u32)k >= nk) FAIL(10, ((u64)(u32)k << 32) | nk);
         g_rock_kind_idx[i] = k; g_rock_kind_own[i] = kinds[k];
     }
     g_kinds = kinds; g_nkinds = nk; g_tree_kind = kinds[ti];
@@ -221,7 +229,7 @@ static void set_plantable(int on) {
 typedef u64 (*npad_fn)(void *, s64, const void *);
 static npad_fn g_npad_orig;
 static int g_state;           // 0 waiting for the tables, 1 running, -1 off
-static u32 g_calls, g_busy;
+static u32 g_calls, g_busy, g_fails;
 static int g_plantable = -1, g_rocks = -2;
 
 static NOINLINE void tick(void) {
@@ -229,8 +237,11 @@ static NOINLINE void tick(void) {
     if (__atomic_exchange_n(&g_busy, 1, __ATOMIC_ACQUIRE)) return;
     if (g_state == 0) {
         int r = setup_tables();
-        if (r < 0) { dbg("[movable-rocks] tables not as expected: off"); g_state = -1; }
-        else if (r > 0) {
+        if (r < 0) {   // retry about 30 s (about 4 checks a second at 60 fps), logging the first and the last failure
+            if (g_fails++ == 0) log2("table check failed: code ", (u64)-r, " saw ", g_why);
+            if (g_fails >= 120) { log2("tables not as expected: off; code ", (u64)-r, " saw ", g_why); g_state = -1; }
+        } else if (r > 0) {
+            if (g_fails) log2("tables fine after failed checks: ", g_fails, "", 0);
             read_ini();
             log2("enabled ", (u64)cfg_enabled, " max_rocks ", (u64)cfg_max_rocks);
             if (!cfg_enabled) { dbg("[movable-rocks] off by ini"); g_state = -1; }

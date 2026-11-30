@@ -1,6 +1,6 @@
-# Movable rocks - in flight (Nov 30, 2026, 2:25 AM)
+# Movable rocks - in flight (Nov 30, 2026, 4:20 AM)
 
-Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Nothing committed yet.
+Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
 q.py runner: `cd work/main-asm; py -P q.py "dis(0x21f5830,40)"`; plt.pkl maps PLT stub addr -> sdk name; exports.py)
 and work/bcsv (bcsv.py parser, fg2.py, ip2.py `py -I ip2.py x <ids>`, ip3.py `<regex>`, spike_patch.py).
@@ -98,21 +98,27 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   (0x2000) sat inside it. Fix: link.ld aligns ro and data to 0x4000 (ro 0x4000, data 0x8000, relocs 0x80f0-0x8128).
   Device restored; the save changed at 2:54 AM (another test), current backup C:/Users/goldy/acnh-mods-test/save-backup-0301/.
   Packs as found at 3:01: 010055D009F78000, 01006BB00C6F0000, 01006F8002326000, mod-9fa00766e193, mod-aad0d663a37f, peanuts.
-- Round 3 (not run): the 16 KB build is built (out/movable-rocks.zip, commit 27cf218); the session retired before it.
+- Round 3 (3:52-4:02 AM, this session, "continue here"): pack built, the module loaded on Peanuts with no crash:
+  `[movable-rocks] main 0x77dc0be000 npad was 0x77f24c2f98` (DT_INIT ran, base found, GOT wrap chained), then about
+  4.7 s in `tables not as expected: off`. Dig and plant not tested (mod off). The worker left the game running; I
+  force-stopped Peanuts under the lock. Save backup now C:/Users/goldy/acnh-mods-test/save-backup-0353/; log in
+  acnh-mods-test/state/r3-game.log, shots r3-*. Guesses: the tables are half built when first checked, or the romfs
+  mods (Jubbsticks, ACNH-Combined) change ItemParam or FgMainParam row lengths or columns.
+- Round 4 build (4:20 AM): setup_tables now fails with a code and the value it saw (1 no tree row, 2 tree row len,
+  3 tree index, 4 no fg row, 5 fg row len, 6 fg id, 7 no item row, 8 item row len, 9 item id, 10 item index) and
+  retries for about 30 s before turning off; logs `table check failed: code .. saw ..` once and `tables fine after
+  failed checks: ..` if it recovers. 5176-byte subsdk8.
 
-## Next (handoff, Nov 30 3:35 AM; the predecessor session retired after its third compaction)
+## Next (Nov 30 4:20 AM; the owner said "continue here", so this session keeps going)
 Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md (the lead also keeps it in acnh-mods/HANDOFF.md, "Ready prompt: movable rocks successor").
-1. Thor round 3 through a sonnet worker: `py tools/build.py`, take the lock (`thor.py lock --who movable-rocks --wait 150`
-   in the background, then start the worker), then:
-   - record the state (mods, cap, packs, env file, save md5s against save-backup-0301; back up fresh if they differ);
-   - push the mod folder (`mods/movable-rocks/`: exefs/subsdk8, romfs/movable-rocks.ini, mod.json order 5, enabled,
-     kind code) and `DM_DBG=1` into `files/env-01006F8002326000.txt`;
-   - Play, and wait with Monitor for pack.tsv (5.5 min; the build can start on opening the app);
-   - quote the `[movable-rocks]` lines and the subsdk8 rewrite log;
-   - dig a rock with a shovel, plant the item, shots `r3-*`;
-   - restore: remove the mod, the env file and the packs made this round; restore the save; check the md5s;
-     `thor.py restore`; unlock.
-   - Proven worker habits: raw `adb shell input -d 0 tap` (thor.py tap fails in Peanuts); back arrow at 92,120.
+1. Thor round 4 (same steps as round 3, shots `r4-*`, save backup save-backup-0353): read the failure code. Then fix
+   the shape check (if the romfs mods change the layout, find columns by the bcsv header's field hashes) and dig and
+   plant. Round 3 steps for reference:
+   - record the state (mods, cap, packs, env file, save md5s); push mods/movable-rocks/ (exefs/subsdk8,
+     romfs/movable-rocks.ini, mod.json order 5, enabled) and DM_DBG=1 in files/env-01006F8002326000.txt;
+   - Play, wait for pack.tsv; quote `[movable-rocks]` lines; dig a rock, plant the item, shots;
+   - restore: remove the mod, the env file and this round's packs; restore the save; check md5s; force-stop Peanuts
+     and sleep the Thor (thor.py restore fails: FocusedDisplayId None); unlock.
 2. If the dig gives no item or planting places nothing: check what ItemParam's GardenEditStone rows link to (the planted
    field object) and patch that too; logs first.
 3. A 60 fps test (xmod copy for that test only, memory note thor-60fps-hand-patch), and a QoL-off test.
