@@ -24,8 +24,10 @@ VERSION = '0.1'
 
 def stub(i, h):
     """Entry stub of hook i: save, call handler, restore, back through gap3 (or ret when the handler says so)."""
-    save = '\n'.join(f'stp x{k}, x{k+1}, [sp, #{8*k:#x}]' for k in range(0, 30, 2))
-    load = '\n'.join(f'ldp x{k}, x{k+1}, [sp, #{8*k:#x}]' for k in range(0, 30, 2))
+    # x18 is left alone: Peanuts rewrites every instruction that names it, and nothing here changes it
+    pair = lambda op, k: f'{op[:2]}r x19, [sp, #0x98]' if k == 18 else f'{op} x{k}, x{k+1}, [sp, #{8*k:#x}]'
+    save = '\n'.join(pair('stp', k) for k in range(0, 30, 2))
+    load = '\n'.join(pair('ldp', k) for k in range(0, 30, 2))
     return f'''
 stub_{i}:
 sub sp, sp, #0x110
