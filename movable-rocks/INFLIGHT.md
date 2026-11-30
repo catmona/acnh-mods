@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 2:40 PM)
+# Movable rocks - in flight (Nov 30, 2026, 2:45 PM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -296,6 +296,19 @@ README that a carried rock vanishes at the day change.
   vanilla rocks without fruit; the module detects the fruit break as a vanished rock tile and writes the rock item
   into the pockets; it stamps the item's FreeParam with the game day (sdk nn::time) and clears stale stamped rock items
   from pockets and storage after the day change.
+- LEAD APPROVED the plan (2:45 PM) with changes; build it:
+  1. Give the item through the game's own pocket-add function (the one the vanilla pickup path uses; check first what
+     0x114c1e8 is), called through a computed pointer (no fixed bl: main must not be rewritten). Raw pocket write only
+     as a fallback, then test UI and save explicitly.
+  2. Break detection tied to the player: tile vanished on the same map AND the local player's fruit-power count dropped
+     in the same window (find the counter behind the 1/10 meter) AND the player within 1-2 tiles. If the counter can't
+     be found quickly, ship with adjacency and say so in the README.
+  3. Overnight removal: home storage needs its own confirmed chain (static guess C=[H+0x158]+[H+0x160]); find it or
+     say it's left out. Cleared on pickup from the ground is fine. R13: load a stamped rock with the mod OFF, in pockets
+     AND storage, then sell it once (does FreeParam change price or name?).
+  4. Thread: change pockets from the GetNpadStates caller only if that is the game's main update thread; check it.
+  B4 and B5 as planned. Thor order: after outfit-swap-7 (it held the lock at 2:45 PM); release right after each round.
+  Lock as --who movable-rocks-4 (each session its own name; thor.py treats the same name as already held).
 - Static research for B1 and the overnight removal: lead notes folder movable-rocks-b1-research.md. Fruit power not
   found statically (lead: find it by player-slot dumps in the round). 0x23c43c4 has one writable slot 0x49809d8
   (handler table 0x4980840) plus two direct bl callers; 0x2226c70 has no slot. Pockets/storage chain from
