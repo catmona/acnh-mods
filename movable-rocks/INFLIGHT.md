@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 11:44 AM)
+# Movable rocks - in flight (Nov 30, 2026, 11:55 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -219,6 +219,12 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   0226 (r9-restored.md5 = 0226 list, mode rw-rw----, owner 10182:1078), env removed, mod kept, asleep, unlocked.
   Lead (11:20 AM): rounds alternate with outfit-swap, one each; release the lock right after a round; the lead says when
   it is my turn. Lead told the round 9 result.
+- Round 10 (lock 11:51-11:52 AM): STOPPED before the fruit, battery at 1% (USB, charging, not rising). The game
+  launched from variant 24fe06e51676 with no rebuild (just Play). Force-stopped while it was loading, saves restored to
+  0226 (state/r10-restored.md5, all 22 match, owner 10182:1078, rw-rw----), r10-after = r10-before, asleep, unlocked.
+  Lead's rule: no round below 15% battery; the owner was asked for a wall charger. Next movable-rocks turn = round 10
+  again (same brief: notes folder movable-rocks-r10-brief.md). Worker tip from the lead: put the tool away with a SHORT
+  D-pad Down tap (a 40-frame hold toggles outfit-swap's wet suit), face the trunk from the south, A shakes, Y picks up.
 
 ## Next (Nov 30 10:45 AM)
 1. Round 10 when the lead says it is my turn (no build: subsdk8 unchanged, just Play; if the variant is not ready use
