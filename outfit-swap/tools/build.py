@@ -225,6 +225,9 @@ PROBE_HOOKS = [
     # RingMenuToolsPage vtable (main+0x4a0c938) slots 25 and 77, its own methods: which one runs per frame
     Hook('RingPage25', 0x30e21b0, 'sub sp, sp, #0xd0', (0x3002454, 0x30055f4, 0x3005664), 'rg25'),
     Hook('RingPage77', 0x30e253c, 'sub sp, sp, #0x100', (0x3005e44, 0x3006b34, 0x30084c4), 'rg77'),
+    # the shared state machine's change-state (sm, id): RequestAction ends here with the action id, and most action
+    # requests are inlined copies of it. Logs only id 0x26 (OutfitChange), at most 48 times
+    Hook('ChangeState', 0x3dbb160, 'stp x29, x30, [sp, #-0x20]!', (0x3d81184, 0x3d82614, 0x3d841b4), 'sc'),
 ]
 
 
@@ -255,6 +258,16 @@ def probe_handlers():
     h('wr_noit:').flush()
     hs.append(h)
     hs += [ring_probe('rg25'), ring_probe('rg77')]
+    M.var('sc_n', 8, bss=True)
+    h = H('sc')
+    h('ldr x9, [x21, #0x8]', 'cmp w9, #0x26', 'b.ne sc_end', addr('x9', M.a('sc_n')), 'ldr x10, [x9]',
+      'cmp x10, #48', 'b.hs sc_end', 'add x10, x10, #1', 'str x10, [x9]')
+    h.s('SC lr=').lr_rel().s(' up=')
+    h('ldr x0, [x21, #0xe8]', 'cbz x0, sc_noup', 'ldr x0, [x0, #8]', 'sub x0, x0, x22', 'sc_noup:', 'mov x1, #8', 'bl lhex')
+    h.s(' sm=').reg(0, 10).s(' d=')
+    h('ldr x23, [x21, #0x0]').bytes_at('x23', 0x30).flush()
+    h('sc_end:')
+    hs.append(h)
     return hs
 
 
