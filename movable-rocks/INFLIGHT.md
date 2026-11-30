@@ -1,4 +1,4 @@
-# Movable rocks - in flight (Nov 30, 2026, 5:40 AM)
+# Movable rocks - in flight (Nov 30, 2026, 10:10 AM)
 
 Session: movable-rocks (worktree C:/worktrees/acnh-mods/movable-rocks-e2a709, branch claude/movable-rocks-e2a709). Commits on the branch, by path.
 Work files (gitignored): C:/Users/goldy/personal/acnh-mods/work/main-asm (main.bin, main.s, xref.npz, acnh.py helpers,
@@ -155,6 +155,9 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   6e4b4f2825f81a66ebaff1223dcc4cde, zip c6f5c73440bcd210ded29fd56f991513): ini `kind_swap = 0` skips the item kind
   swap (logs `test: kind_swap 0`), and every plantable/rocks line is followed by `dig gate (index << 16 | bit) ..`.
   Fallback if neither: the module grants the rock item itself on a detected rock removal (needs the pocket address).
+
+- Round 8 (started 10:10 AM by the successor session, sonnet worker under the lock): kind_swap 0, max_rocks 7,
+  gate log. Results pending.
 
 ## Next (Nov 30 5:40 AM; this session retired at its context limit, a successor carries on)
 Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/side-session-notes/local_60f90aa2-f1e9-4679-8277-c1827bd9b117/movable-rocks-successor-prompt.md.
