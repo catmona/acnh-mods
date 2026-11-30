@@ -117,4 +117,7 @@ Ready prompt for the successor: C:/Users/goldy/AppData/Local/Claude-Data/claude_
    field object) and patch that too; logs first.
 3. A 60 fps test (xmod copy for that test only, memory note thor-60fps-hand-patch), and a QoL-off test.
 4. README "Tested" section, final commit by path, report to the lead. No push or PR unless asked.
+5. When finished (tested, ini, README, committed): send the lead one line with the final install zip's path and md5,
+   plus install notes (slot subsdk8, ini default enabled=1 max_rocks=6). The lead does one final install of all mods
+   together on the Thor (owner's ask, Nov 30). Keep restoring the Thor after each test round until then.
 
