@@ -1,9 +1,9 @@
 """Build the outfit-swap mod for ACNH 3.0.3 (main build ff1d1c05...).
 
 Usage: build.py release <out dir> [--main <decompressed main image>] [--peanuts-tables <dir>] [--no-log]
-  release  D-pad Down held 40 frames while the local player stands idle (cWait) puts the default wet suit on through
-           the game's own OutfitChange action, or takes off the suit the mod put on. Needs HasGottenMarinesuit. No
-           items move
+  release  D-pad Down held 40 frames while the local player stands idle (cWait) wears the first wet suit in the
+           pockets, or puts the worn wet suit back in a free pocket slot (with full pockets it stays on). Like wearing
+           it from the pockets: the game's own pocket remove/add under the pockets' gate, then its OutfitChange action
   --main   the user's own main, decompressed (tools in acnh-qol-peanuts: nso.py). Checks the site and its gaps.
   --peanuts-tables  a folder with main.changed.tsv files (Peanuts' rewritten words) and qol_sites.tsv / qol_bindings.tsv
                     (QoL's patch sites and the run-time bindings its subsdk6 checks, 5 words each) to avoid.
@@ -23,7 +23,7 @@ from modkit import Hook, Module, hook_words, ips32, check_main, mov_imm, addr, z
 
 SET = 'outfit-swap'
 TAG = '[outfit-swap] '
-VERSION = '0.4'
+VERSION = '0.5'
 PROFILE = 'release'
 
 # ---- main offsets (3.0.3), each with where it was found (outfit-swap/HANDOFF.md, RE sections) ----------------------
@@ -47,10 +47,6 @@ PLT_NPAD_FULLKEY = 0x3f05550      # nn::hid::GetNpadStates(NpadFullKeyState*, in
 PLT_NPAD_HANDHELD = 0x3f05580     # nn::hid::GetNpadStates(NpadHandheldState*, int count, const u32& npad id)
 STYLE_FULLKEY, STYLE_HANDHELD, STYLE_JOYDUAL = 0, 1, 2    # NpadStyleSet bit numbers
 NPAD_STATE, NPAD_BUTTONS = 0x28, 8    # state size (all three styles); u64 buttons (nn::hid NpadButton) at +8
-# player flags (Static RE 2:40 AM)
-FLAG_CHECK = 0x264bce0            # (const u8* player index, const {vtbl, char*}* name) -> w0 != 0 when set
-GOT_NAMEKEY_VT = 0x4ab2020        # [this] + 0x10 is the name key's vtable
-STR_MARINESUIT = 0x3fab0e4        # "HasGottenMarinesuit" in main's ro
 # what the player wears (session 5 and 6: OutfitItems 0x23232e0)
 SAVE_ROOT = 0x54021a0             # bss: the save root pointer OutfitItems passes to PLAYER_SAVE
 PLAYER_SAVE = 0x2483354           # (save root, const u8* player index, 1) -> the player's save record or 0
@@ -61,9 +57,24 @@ REQUEST_ACTION = 0x2272704        # (player, id <= 0x148, data*): copies 0x7a by
 ACT_OUTFIT = 0x26                 # OutfitChange. Data: +0 header, +0x20 + 9i {Item u64, u8 slot} i < 8, +0x68 count,
 OD_ITEM0, OD_SLOT0, OD_COUNT, OD_FEATURED, OD_FLAGS = 0x20, 0x28, 0x68, 0x69, 0x74   # +0x69 Item featured, +0x74 flags
 OD_FLAGS_POCKET = 6               # the pocket Wear path's flags
+# the pockets (session 9 and movable-rocks 4/5; the vanilla add 0x2573a50 does each step below the same way)
+PLAYER_DATA = 0x24830c0           # (save root, const u8* player index, 1) -> the player's data or 0
+HOLDER = 0x194b0                  # data + HOLDER: the pockets' holder h (the save holder, live while playing)
+GLOBAL_HOLDER = 0x5474040         # bss pointer: when [h+8] == 0, h = [[main+GLOBAL_HOLDER] + 0x20]
+H_POCKETS = 0x78                  # h: {base, offset}: pockets region R = [h+0x78] + [h+0x80]
+H_GATE = 0x98                     # h: gate g. [g+0x10] lock (vt0 -> locked), [g+0x18] unlock (vt0, only if locked),
+G_LOCK, G_UNLOCK, G_NOTE = 0x10, 0x18, 0x20    # [g+0x20] notify (vt[4] with &{[h+0x78], [h+0x80], 0x17c})
+POCKET_SIZE = 0x17c               # the region's size, as the notify takes it
+P1_ITEMS, P1_COUNT = 0xb8, 0x158  # pocket 1: 8-byte Items, u32 count (capped at 20); slot index i < n1
+P2_ITEMS, P2_COUNT = 0x0, 0xa0    # pocket 2: slot index n1 + j (0x26fa2dc: `subs w22, w21, min(n1, 20)`)
+POCKET_MAX = 20
+POCKET_ADD = 0x26faa50            # (R, const Item*, u8* page = 0xff, u32* slot = -1, 0) -> bool: first free slot
+POCKET_SET = 0x26fa2dc            # (R, slot index, const Item*, 0) -> bool: an empty Item clears the slot
 # items
 EMPTY = 0xfffe                    # an empty Item
-WETSUIT = 0x32aa                  # the wet suit the pocket Wear sent in round 2
+# the wet suits of 3.0.3 (TopsTexMarinesuit*; vanilla, Combined and Jubbsticks have the same 9). Their kind is
+# Onepiece_Long, shared with 531 items, so the ids are listed
+WETSUITS = (0x32aa, 0x32b5, 0x32ba, 0x332a, 0x332b, 0x332c, 0x332d, 0x332e, 0x332f)
 SUIT_SLOT = 4                     # OutfitItems slot of the suit
 
 HOLD_FRAMES = 40                  # D-pad Down held this many cWait frames fires once
@@ -72,27 +83,26 @@ DOWN_BIT = BTN_DOWN.bit_length() - 1
 # each npad (0, then 0x20) is read every other frame, and only a fresh read showing Down counts (an npad's kept value
 # may be from before the player left the idle state), so a hold counts once per 2 frames: 20 counts = 40 frames
 HOLD_COUNT = HOLD_FRAMES // 2
-CHECK_EVERY = 8                   # while the mod's suit is on, look at the suit slot every 8th idle frame
 
 HOOKS = [Hook('Wait', WAIT_UPDATE, 'sub sp, sp, #0xa0', WAIT_GAPS, 'wait')]
 
 # the module's state, one bss block (x21 in the handler)
-ST_TICK, ST_BTN, ST_DN, ST_OURS, ST_REC, ST_SIZE = 0x0, 0x8, 0x18, 0x20, 0x28, 0x30
+ST_TICK, ST_BTN, ST_DN, ST_SIZE = 0x0, 0x8, 0x18, 0x20
 #   tick  idle frames seen; bit 0 picks the npad style read this frame
 #   btn   the last buttons of each npad: [0] npad 0 (JoyDual or full key), [1] npad 0x20 (handheld); 0 when the
 #         npad has no style the mod reads
 #   dn    fresh reads with Down held; 0 once neither style shows Down
-#   ours  the item id the mod put on
-#   rec   0 none, 1 the mod asked for its suit, 2 its suit seen worn since (an empty slot after 2 means it came off)
 
-# the handler's frame (0x100 bytes)
-F_X23 = 0x30                      # 0x00 fp/lr, 0x10 x19/x20, 0x20 x21/x22, 0x30 x23
-F_NPAD_ID = 0x38                  # u32
-F_INDEX = 0x3c                    # u8 player index, as FLAG_CHECK and PLAYER_SAVE take it
-F_NPAD = 0x40                     # the npad state (0x28 bytes)
-F_KEY = 0x68                      # the flag name key {vtbl, char*}
-F_DATA = 0x80                     # the action data (0x7a bytes)
-FRAME = 0x100
+# the handler's frame (0x130 bytes)
+F_X23 = 0x30                      # 0x00 fp/lr, 0x10 x19/x20, 0x20 x21/x22, 0x30 x23/x24, 0x40 x25/x26
+F_NPAD_ID = 0x50                  # u32
+F_INDEX = 0x54                    # u8 player index, as PLAYER_DATA and PLAYER_SAVE take it
+F_PAGE = 0x55                     # u8 POCKET_ADD's page (in 0xff)
+F_SLOT = 0x58                     # u32 POCKET_ADD's slot (in -1)
+F_NPAD = 0x60                     # the npad state (0x28 bytes)
+F_ITEM = 0x88                     # the Item POCKET_ADD / POCKET_SET take
+F_DATA = 0xb0                     # the action data (0x7a bytes)
+FRAME = 0x130
 
 
 def addr_ld(reg, off):
@@ -217,6 +227,123 @@ ret
 '''
 
 
+def wetsuit_test(w, t, hit):
+    """Branch to hit when the item id in w is one of WETSUITS (t: a scratch register)."""
+    b = WETSUITS[0]
+    assert WETSUITS == (b, b + 0xb, b + 0x10, *range(b + 0x80, b + 0x86))
+    return f'''mov {t}, #{b:#x}
+sub {t}, {w}, {t}
+cmp {t}, #0
+ccmp {t}, #0xb, #4, ne
+ccmp {t}, #0x10, #4, ne
+b.eq {hit}
+sub {t}, {t}, #0x80
+cmp {t}, #5
+b.ls {hit}'''
+
+
+def find_suit():
+    """find_suit(R) -> w0 = the slot index of the first wet suit in the pockets (pocket 1, then pocket 2, numbered as
+    POCKET_SET takes them) and x1 = its Item, or w0 = -1. A leaf: reads only."""
+    assert P2_ITEMS == 0
+    return f'''
+find_suit:
+mov w12, #{POCKET_MAX}
+ldr w10, [x0, #{P1_COUNT:#x}]
+cmp w10, w12
+csel w10, w10, w12, lo
+add x13, x0, #{P1_ITEMS:#x}
+mov w11, #0
+fs_p1:
+cmp w11, w10
+b.hs fs_p2
+add x9, x13, x11, lsl #3
+ldrh w14, [x9]
+{wetsuit_test('w14', 'w15', 'fs_hit')}
+add w11, w11, #1
+b fs_p1
+fs_p2:
+ldr w13, [x0, #{P2_COUNT:#x}]
+cmp w13, w12
+csel w13, w13, w12, lo
+mov w11, #0
+fs_p2_next:
+cmp w11, w13
+b.hs fs_none
+add x9, x0, x11, lsl #3
+ldrh w14, [x9]
+{wetsuit_test('w14', 'w15', 'fs_hit2')}
+add w11, w11, #1
+b fs_p2_next
+fs_hit2:
+add w11, w11, w10
+fs_hit:
+ldr x1, [x9]
+mov w0, w11
+ret
+fs_none:
+mov w0, #-1
+ret
+'''
+
+
+def gate():
+    """gate_lock(h) -> w0 = locked: the lock [g+0x10] (vt0), then the notify [g+0x20] (vt[4]) with
+    &{[h+0x78], [h+0x80], 0x17c}; no gate g, no calls. gate_unlock(h, locked): the unlock [g+0x18] (vt0) only if locked
+    (a tail call). Each null object is skipped, as 0x2573a50 does (0x2573b24-0x2573d40)."""
+    return f'''
+gate_lock:
+stp x29, x30, [sp, #-0x40]!
+mov x29, sp
+stp x19, x20, [sp, #0x10]
+mov x19, x0
+mov w20, #0
+ldr x8, [x19, #{H_GATE:#x}]
+cbz x8, gl_end
+ldr x0, [x8, #{G_LOCK:#x}]
+cbz x0, gl_note
+ldr x9, [x0]
+ldr x9, [x9]
+blr x9
+and w20, w0, #1
+ldr x8, [x19, #{H_GATE:#x}]
+cbz x8, gl_end
+gl_note:
+ldr x0, [x8, #{G_NOTE:#x}]
+cbz x0, gl_end
+ldp x9, x10, [x19, #{H_POCKETS:#x}]
+stp x9, x10, [sp, #0x20]
+mov x9, #{POCKET_SIZE:#x}
+str x9, [sp, #0x30]
+add x1, sp, #0x20
+ldr x9, [x0]
+ldr x9, [x9, #0x20]
+blr x9
+gl_end:
+mov w0, w20
+ldp x19, x20, [sp, #0x10]
+ldp x29, x30, [sp], #0x40
+ret
+
+gate_unlock:
+tbz w1, #0, gu_end
+ldr x8, [x0, #{H_GATE:#x}]
+cbz x8, gu_end
+ldr x0, [x8, #{G_UNLOCK:#x}]
+cbz x0, gu_end
+ldr x9, [x0]
+ldr x9, [x9]
+br x9
+gu_end:
+ret
+'''
+
+
+def pockets_r(reg, h):
+    """reg = the pockets region R = [h+0x78] + [h+0x80] (x9, x10 scratch)."""
+    return f'ldp x9, x10, [{h}, #{H_POCKETS:#x}]\nadd {reg}, x9, x10'
+
+
 def wait_handler():
     """h_wait(player) for cWait update; returns 1 on the frame it sends an action (that vanilla frame is skipped, so
     nothing else requests an action over ours), else 0.
@@ -224,15 +351,16 @@ def wait_handler():
     Idle path (every frame, the common case): three guard loads (this player is the local one, not paused), then
     for one npad (0 and 0x20 on alternate frames, each npad's last buttons kept) GetNpadStyleSet and the GetNpadStates
     of the style that is set, as the game's own poller does; the Down counter, then out. A paused frame (the
-    vanilla early return) clears the Down counter, so a hold kept down through a menu starts over. While the mod's suit is on, every CHECK_EVERY-th frame also reads the suit slot: an empty slot after the
-    suit was seen worn, or another item there, drops the claim, so a suit worn later from the pockets (a real item,
-    which emptying the slot would delete) is never taken off.
+    vanilla early return) clears the Down counter, so a hold kept down through a menu starts over.
 
-    Down held HOLD_FRAMES frames with HasGottenMarinesuit set:
-    - suit slot empty: OutfitChange {wet suit, slot 4}; the mod claims it (log `on`)
-    - the mod's suit: OutfitChange {empty, slot 4}; the game kept the clothes under it (round 5) (log `off`)
-    - anything else: nothing sent (log `not ours, left on`)"""
-    empty = [f'mov w10, #{EMPTY:#x}', 'cmp w9, w10']
+    Down held HOLD_FRAMES frames: the pockets' holder h from the player data (as 0x2573a50 finds it), then
+    - suit slot empty: the first wet suit in the pockets (pocket 1, then 2); under the gate POCKET_SET empties its
+      slot; then OutfitChange {that Item, slot 4} (log `on`). None: `no wet suit in the pockets`
+    - a wet suit worn: under the gate POCKET_ADD puts it in the first free slot; then OutfitChange {empty, slot 4};
+      the game keeps the clothes under it (round 5) (log `off`). Full pockets: it stays on (`pockets full, left on`)
+    - anything else in the suit slot: nothing (`not a wet suit, left on`)
+    The pockets change first, then the action, the order of the pocket screen and the dresser (RequestAction
+    0x2272704 never refuses an id below 0x149: it returns `id < 0x149` and queues the change)."""
     return f'''
 h_wait:
 mov w9, #{PL_INDEX:#x}
@@ -250,7 +378,8 @@ stp x29, x30, [sp, #-{FRAME:#x}]!
 mov x29, sp
 stp x19, x20, [sp, #0x10]
 stp x21, x22, [sp, #0x20]
-str x23, [sp, #{F_X23:#x}]
+stp x23, x24, [sp, #{F_X23:#x}]
+stp x25, x26, [sp, #{F_X23 + 0x10:#x}]
 mov x19, x0
 mov x20, x11
 strb w10, [sp, #{F_INDEX:#x}]
@@ -291,59 +420,100 @@ ldr x10, [x21, #{ST_DN:#x}]
 tbnz x9, #{DOWN_BIT}, wt_count
 eor x11, x22, #1
 ldr x11, [x12, x11, lsl #3]
-tbnz x11, #{DOWN_BIT}, wt_held
+tbnz x11, #{DOWN_BIT}, wt_done
 str xzr, [x21, #{ST_DN:#x}]
-b wt_held
+b wt_done
 wt_count:
 add x10, x10, #1
 str x10, [x21, #{ST_DN:#x}]
 cmp x10, #{HOLD_COUNT}
-b.eq wt_fire
-wt_held:
-ldr x10, [x21, #{ST_REC:#x}]
-cbz x10, wt_done
-ldr x9, [x21, #{ST_TICK:#x}]
-tst x9, #{CHECK_EVERY - 1}
 b.ne wt_done
-mov x0, x20
-add x1, sp, #{F_INDEX:#x}
-bl suit_slot
-cbz x0, wt_done
-ldrh w9, [x0]
-{chr(10).join(empty)}
-b.eq wt_chk_empty
-ldr x10, [x21, #{ST_OURS:#x}]
-cmp w9, w10
-b.ne wt_drop
-mov x9, #2
-str x9, [x21, #{ST_REC:#x}]
-b wt_done
-wt_chk_empty:
-ldr x9, [x21, #{ST_REC:#x}]
-cmp x9, #2
-b.ne wt_done
-wt_drop:
-str xzr, [x21, #{ST_REC:#x}]
-b wt_done
 
 wt_fire:
-{mov_imm('x9', GOT_NAMEKEY_VT)}
-add x9, x20, x9
-ldr x9, [x9]
-add x9, x9, #0x10
-{main_fn('x10', STR_MARINESUIT)}
-stp x9, x10, [sp, #{F_KEY:#x}]
-add x0, sp, #{F_INDEX:#x}
-add x1, sp, #{F_KEY:#x}
-{main_fn('x9', FLAG_CHECK)}
-blr x9
-tst w0, #0xff
-b.eq wt_done
 mov x0, x20
 add x1, sp, #{F_INDEX:#x}
 bl suit_slot
 cbz x0, wt_done
-ldrh w23, [x0]
+ldr x26, [x0]
+{main_fn('x9', SAVE_ROOT)}
+ldr x0, [x9]
+add x1, sp, #{F_INDEX:#x}
+mov w2, #1
+{main_fn('x9', PLAYER_DATA)}
+blr x9
+cbz x0, wt_done
+{mov_imm('x9', HOLDER)}
+add x24, x0, x9
+ldr x9, [x24, #8]
+cbnz x9, wt_holder
+{main_fn('x9', GLOBAL_HOLDER)}
+ldr x9, [x9]
+cbz x9, wt_done
+ldr x24, [x9, #0x20]
+cbz x24, wt_done
+wt_holder:
+{pockets_r('x0', 'x24')}
+cmp x0, #0x10, lsl #12
+b.lo wt_done
+and w9, w26, #0xffff
+mov w10, #{EMPTY:#x}
+cmp w9, w10
+b.ne wt_off
+bl find_suit
+tbnz w0, #31, wt_none
+mov w22, w0
+mov x26, x1
+mov x9, #{EMPTY:#x}
+str x9, [sp, #{F_ITEM:#x}]
+mov x0, x24
+bl gate_lock
+mov w25, w0
+{pockets_r('x0', 'x24')}
+mov w1, w22
+add x2, sp, #{F_ITEM:#x}
+mov x3, #0
+{main_fn('x9', POCKET_SET)}
+blr x9
+mov w22, w0
+mov x0, x24
+mov w1, w25
+bl gate_unlock
+{addr('x0', M.s(TAG + 'pockets refused the change'))}
+tbz w22, #0, wt_log
+{addr('x23', M.s(TAG + 'on'))}
+b wt_send
+wt_none:
+{addr('x0', M.s(TAG + 'no wet suit in the pockets'))}
+b wt_log
+wt_off:
+{wetsuit_test('w9', 'w10', 'wt_off_suit')}
+{addr('x0', M.s(TAG + 'not a wet suit, left on'))}
+b wt_log
+wt_off_suit:
+str x26, [sp, #{F_ITEM:#x}]
+mov w9, #0xff
+strb w9, [sp, #{F_PAGE:#x}]
+mov w9, #-1
+str w9, [sp, #{F_SLOT:#x}]
+mov x0, x24
+bl gate_lock
+mov w25, w0
+{pockets_r('x0', 'x24')}
+add x1, sp, #{F_ITEM:#x}
+add x2, sp, #{F_PAGE:#x}
+add x3, sp, #{F_SLOT:#x}
+mov x4, #0
+{main_fn('x9', POCKET_ADD)}
+blr x9
+mov w22, w0
+mov x0, x24
+mov w1, w25
+bl gate_unlock
+{addr('x0', M.s(TAG + 'pockets full, left on'))}
+tbz w22, #0, wt_log
+mov x26, #{EMPTY:#x}
+{addr('x23', M.s(TAG + 'off'))}
+wt_send:
 add x12, sp, #{F_DATA:#x}
 mov w9, #{PL_ACTION_HDR:#x}
 add x9, x19, x9
@@ -354,36 +524,12 @@ stp x10, x11, [x12, #0x10]
 {chr(10).join(f'stp xzr, xzr, [x12, #{o:#x}]' for o in range(0x20, 0x80, 0x10))}
 mov w9, #{OD_FLAGS_POCKET}
 strb w9, [x12, #{OD_FLAGS:#x}]
-mov w9, w23
-{chr(10).join(empty)}
-b.eq wt_on
-ldr x11, [x21, #{ST_REC:#x}]
-cbz x11, wt_notours
-ldr x11, [x21, #{ST_OURS:#x}]
-cmp w23, w11
-b.ne wt_notours
-str xzr, [x21, #{ST_REC:#x}]
-mov x10, #{EMPTY:#x}
-{addr('x23', M.s(TAG + 'off'))}
-b wt_send
-wt_notours:
-str xzr, [x21, #{ST_REC:#x}]
-{addr('x0', M.s(TAG + 'not ours, left on'))}
-bl dbg
-b wt_done
-wt_on:
-mov x10, #{WETSUIT:#x}
-str x10, [x21, #{ST_OURS:#x}]
-mov x11, #1
-str x11, [x21, #{ST_REC:#x}]
-{addr('x23', M.s(TAG + 'on'))}
-wt_send:
-str x10, [x12, #{OD_ITEM0:#x}]
+str x26, [x12, #{OD_ITEM0:#x}]
 mov w9, #{SUIT_SLOT}
 strb w9, [x12, #{OD_SLOT0:#x}]
 mov w9, #1
 strb w9, [x12, #{OD_COUNT:#x}]
-stur x10, [x12, #{OD_FEATURED:#x}]
+stur x26, [x12, #{OD_FEATURED:#x}]
 mov x0, x19
 mov w1, #{ACT_OUTFIT:#x}
 mov x2, x12
@@ -393,10 +539,13 @@ mov x0, x23
 bl dbg
 mov w0, #1
 b wt_out
+wt_log:
+bl dbg
 wt_done:
 mov w0, #0
 wt_out:
-ldr x23, [sp, #{F_X23:#x}]
+ldp x25, x26, [sp, #{F_X23 + 0x10:#x}]
+ldp x23, x24, [sp, #{F_X23:#x}]
 ldp x21, x22, [sp, #0x20]
 ldp x19, x20, [sp, #0x10]
 ldp x29, x30, [sp], #{FRAME:#x}
@@ -413,7 +562,7 @@ ret
 def gen():
     """The module text; it runs once per layout pass, so string and variable addresses are current."""
     M.var('st', ST_SIZE, bss=True)
-    return init(HOOKS) + dbg() + suit_slot() + ''.join(stub(i, h) for i, h in enumerate(HOOKS)) + wait_handler()
+    return init(HOOKS) + dbg() + suit_slot() + find_suit() + gate() + ''.join(stub(i, h) for i, h in enumerate(HOOKS)) + wait_handler()
 
 
 def main():
