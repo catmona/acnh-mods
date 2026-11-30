@@ -24,6 +24,12 @@ and work/bcsv (bcsv.py parser, fg2.py, ip2.py `py -I ip2.py x <ids>`, ip3.py `<r
   /sdcard/Android/data/dev.nxnative.android.peanuts/files/packs/ for an extracted base romfs). Pull only the needed bcsvs
   into the gitignored work/ folder, read only, never commit. If none: note it for the morning and work from memory dumps.
 
+## Outfit-swap's use of main (agreed, Nov 30 2:25 AM): stay off these
+bss main+0x5a05c00-0x5a06000 (hook slots; 0x5a05a18-0x5a05c00 is ours only if we tell the lead first); zero 3-word
+padding gaps 0x2312734 0x2314584 0x2323b04 0x2382f24 0x239a334 0x239dcc4 0x23dcaa4 0x23e13a4 0x23e8744 0x2405e84
+0x24068c4 0x240c3d4 (more later); hook sites 0x2272704 0x2322b50 0x23232e0 0x2371f38. No vtable or GOT slots yet.
+Told outfit-swap that movable-rocks wraps GOT slot main+0x4ae1260 (hid GetNpadStates FullKey) and chains.
+
 ## Findings
 - GardenEditStone 14136 (A), B 1142, C 1144, D 1146, E 1147 (Kind_GardenEditList, name "rock", sell 888).
   Rock map: StoneA 0xeb12 -> 14136, B 0xeb13 -> 1142, C 0xeb16 -> 1144, D 0xeb15 -> 1146, E 0xeb14 -> 1147.
