@@ -14,7 +14,7 @@ SRC = os.path.join(ROOT, 'src')
 OUT = os.environ.get('MR_OUT') or os.path.join(ROOT, 'out')   # MR_OUT: build elsewhere, e.g. while a test uses out/
 TITLE = '01006F8002326000'
 ZIG = [sys.executable, '-m', 'ziglang']
-CFLAGS = ['-target', 'aarch64-freestanding-none', '-mcpu=cortex_a57', '-fPIC', '-Os', '-ffreestanding',
+CFLAGS = ['-target', 'aarch64-freestanding-none', '-mcpu=cortex_a57', '-ffixed-x18', '-fPIC', '-Os', '-ffreestanding',
           '-fno-builtin', '-fvisibility=hidden', '-fno-stack-protector', '-mno-outline-atomics', '-fno-exceptions',
           '-fno-asynchronous-unwind-tables', '-fno-unwind-tables', '-Wall', '-Werror', '-Wno-unused-function', '-Wno-unused-command-line-argument']
 

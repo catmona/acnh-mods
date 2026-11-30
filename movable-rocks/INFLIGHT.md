@@ -89,6 +89,9 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   acnh-memory-fix-peanuts; cap Game owned, global 0; pack mod-aad0d663a37f; launcher.xml copy in acnh-mods-test/state/.
   No vanilla bcsv on the Thor (the game is one .nup; packs hold only Pack/StaticParam.pack).
 - DM_DBG without the UI: Peanuts reads files/env-01006F8002326000.txt at every start (GameActivity.java:1019).
+- x18 (lead, from outfit-swap ddb1832): Peanuts rewrites a module's x18 saves and restores (Android reserves x18).
+  build.py now compiles with -ffixed-x18; the module's text has 0 x18 uses (capstone scan). Check the Peanuts build
+  log for rewritten instructions in subsdk8 on the next round.
 - Round 2 (from 2:40 AM): worker installs the build with the rock count, boots at Game owned, digs and plants.
 
 ## Next
