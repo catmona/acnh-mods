@@ -98,8 +98,22 @@ vtables checked inside main, -1 while no field. Build to another folder with MR_
   (0x2000) sat inside it. Fix: link.ld aligns ro and data to 0x4000 (ro 0x4000, data 0x8000, relocs 0x80f0-0x8128).
   Device restored; the save changed at 2:54 AM (another test), current backup C:/Users/goldy/acnh-mods-test/save-backup-0301/.
   Packs as found at 3:01: 010055D009F78000, 01006BB00C6F0000, 01006F8002326000, mod-9fa00766e193, mod-aad0d663a37f, peanuts.
-- Round 3: the 16 KB build, same test.
+- Round 3 (not run): the 16 KB build is built (out/movable-rocks.zip, commit 27cf218); the session retired before it.
 
-## Next
-1. Device result from the spike round.
-2. Device test of the rock count (log "plantable .. rocks .."), then README, QoL-off test, final Thor test with shots, commit by path.
+## Next (handoff, Nov 30 3:35 AM; the predecessor session retired after its third compaction)
+1. Thor round 3 through a sonnet worker: `py tools/build.py`, take the lock (`thor.py lock --who movable-rocks --wait 150`
+   in the background, then start the worker), then:
+   - record the state (mods, cap, packs, env file, save md5s against save-backup-0301; back up fresh if they differ);
+   - push the mod folder (`mods/movable-rocks/`: exefs/subsdk8, romfs/movable-rocks.ini, mod.json order 5, enabled,
+     kind code) and `DM_DBG=1` into `files/env-01006F8002326000.txt`;
+   - Play, and wait with Monitor for pack.tsv (5.5 min; the build can start on opening the app);
+   - quote the `[movable-rocks]` lines and the subsdk8 rewrite log;
+   - dig a rock with a shovel, plant the item, shots `r3-*`;
+   - restore: remove the mod, the env file and the packs made this round; restore the save; check the md5s;
+     `thor.py restore`; unlock.
+   - Proven worker habits: raw `adb shell input -d 0 tap` (thor.py tap fails in Peanuts); back arrow at 92,120.
+2. If the dig gives no item or planting places nothing: check what ItemParam's GardenEditStone rows link to (the planted
+   field object) and patch that too; logs first.
+3. A 60 fps test (xmod copy for that test only, memory note thor-60fps-hand-patch), and a QoL-off test.
+4. README "Tested" section, final commit by path, report to the lead. No push or PR unless asked.
+
