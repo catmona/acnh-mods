@@ -2,8 +2,9 @@
 
 Usage: build.py <profile> <out dir> [--main <decompressed main image>] [--peanuts-tables <dir>]
   profile  probe   logs the outfit-change path (RequestAction, OutfitChange, wear) with svc OutputDebugString
-           release the mod; read-only so far: hold D-pad Down ~40 frames in cWait (local player) logs the
-                   player index, HasGottenMarinesuit and the worn items. No outfit request yet
+           release the mod: D-pad Down held 40 frames while the local player stands idle (cWait) wears the wet
+                   suit through the game's own OutfitChange action, or takes it off and puts back the recorded
+                   outfit. Needs HasGottenMarinesuit. No items move
   --main   the user's own main, decompressed (tools in acnh-qol-peanuts: nso.py). Checks every site and gap.
   --peanuts-tables  a folder with main.changed.tsv files (Peanuts' rewritten words) and qol_sites.tsv / qol_bindings.tsv
                     (QoL's patch sites and the run-time bindings its subsdk6 checks, 5 words each) to avoid.
