@@ -147,6 +147,7 @@ EXPORT u32 _ZN2nn4time14ToCalendarTimeEPNS0_12CalendarTimeEPNS0_22CalendarAdditi
 #define VANILLA_ROCKS 6
 static int cfg_enabled = 1, cfg_max_rocks = 0;
 static int cfg_any_thread = 0;    // test switch, not in the shipped ini: 1 changes pockets from any thread
+static int cfg_probe = 0;         // test switch, not in the shipped ini: 1 = log-only probe, the module changes nothing
 
 static int parse_int(const char *p, int def) {
     while (*p == ' ' || *p == '\t' || *p == '=') p++;
@@ -172,6 +173,7 @@ static void read_ini(void) {
                 else if (streq_n(p, "max_rocks", 9)) cfg_max_rocks = parse_int(p + 9, 0);
                 else if (streq_n(p, "debug", 5)) cfg_debug = parse_int(p + 5, 0);
                 else if (streq_n(p, "any_thread", 10)) cfg_any_thread = parse_int(p + 10, 0);
+                else if (streq_n(p, "probe", 5)) cfg_probe = parse_int(p + 5, 0);
                 while (*p && *p != '\n') p++;
             }
         }
@@ -494,6 +496,71 @@ static void cost_minute(u64 now) {
     cost_line("slice", &c_slice); cost_line("pass", &c_pass); cost_line("sweep", &c_sweep);
 }
 
+// ======== probe (test only, ini `probe = 1`): log-only, writes nothing in the game ========
+// Finds the values the own-island / alone / shovel gate will read (round R11a). Once a second it logs the place
+// candidates and the 8 present bytes when they change, and diffs four blocks word by word, logging a word that
+// changes after at least PROBE_QUIET quiet probes (a counter that ticks every probe goes silent after its first line).
+#define GOT_SESSION       0x4ab27d0   // [[main+this]] + 0x476: u8, below 2 = single-player path in 0x2482d8c (candidate)
+#define FIELDS_PLACE      0x200       // u32 in the fields object: 0 = a main island field? (0x21e5120, 0x845c80)
+#define PROBE_QUIET 8
+typedef struct { const char *name; u32 len; } ProbeBlk;
+static const ProbeBlk PB[4] = { { "fields", 0x300 }, { "info", PI_STRIDE }, { "mgr", 0x740 }, { "sess", 0x100 } };
+#define PROBE_WORDS ((0x300 + PI_STRIDE + 0x740 + 0x100) / 4)
+static u32 g_pv[PROBE_WORDS]; static u8 g_page[PROBE_WORDS];
+static u64 g_pbase[4];
+static u64 g_place_last = ~0ull, g_there_last = ~0ull;
+static u32 g_probe_n;
+static void probe_bases(u64 *b) {
+    u64 fields = rd64(rd64(g_main + GOT_FIELDS));
+    int idx = *(volatile u8 *)(g_main + G_MAIN_PID); if (idx >= 8) idx = 0;
+    u64 mgr = rd64(g_main + G_PLAYER_MGR), sess = rd64(rd64(g_main + GOT_SESSION));
+    b[0] = fields; b[1] = player_info(idx); b[2] = mgr ? mgr + 0x20 + (u64)idx * 0x740 : 0; b[3] = sess ? sess + 0x400 : 0;
+}
+static void probe(void) {
+    g_probe_n++;
+    u64 fields = rd64(rd64(g_main + GOT_FIELDS));
+    u64 place = fields ? ((u64)rd32(fields + FIELDS_PLACE) << 48) ^ rd64(fields + FIELDS_MAIN) : ~1ull;
+    if (place != g_place_last || (g_probe_n & 63) == 0) {
+        g_place_last = place;
+        log2("probe place fields+0x200 ", fields ? rd32(fields + FIELDS_PLACE) : 0xdead, " map ", fields ? rd64(fields + FIELDS_MAIN) : 0);
+    }
+    u64 info = rd64(g_main + G_PLAYER_INFO), sess = rd64(rd64(g_main + GOT_SESSION));
+    u64 there = 0;
+    for (int i = 0; i < 8 && info; i++) {
+        u64 p = info + (u64)i * PI_STRIDE;
+        there |= (u64)(*(volatile u8 *)(p + PI_VALID_A) ? 1 : 0) << i | (u64)(*(volatile u8 *)(p + PI_VALID_B) ? 1 : 0) << (8 + i);
+    }
+    there |= (u64)(sess ? *(volatile u8 *)(sess + 0x476) : 0xff) << 16;
+    if (there != g_there_last) {
+        g_there_last = there;
+        log2("probe there 13d4 bits ", there & 0xff, " 13d6 bits ", (there >> 8) & 0xff);
+        log2("probe sess+0x476 ", (there >> 16) & 0xff, " pid byte ", *(volatile u8 *)(g_main + G_MAIN_PID));
+    }
+    u64 b[4]; probe_bases(b);
+    u32 w = 0; int lines = 0;
+    for (int k = 0; k < 4; k++) {
+        u32 n = PB[k].len / 4;
+        if (b[k] != g_pbase[k]) {   // a new block (load, flight): take it as the new baseline
+            log2("probe block moved ", (u64)k, " to ", b[k]);
+            g_pbase[k] = b[k];
+            for (u32 i = 0; i < n; i++) { g_pv[w + i] = b[k] ? rd32(b[k] + 4ull * i) : 0; g_page[w + i] = 0; }
+            w += n; continue;
+        }
+        for (u32 i = 0; i < n && b[k]; i++) {
+            u32 v = rd32(b[k] + 4ull * i);
+            if (v != g_pv[w + i]) {
+                if (g_page[w + i] >= PROBE_QUIET && lines < 24) {
+                    char buf[160]; char *p = put_s(buf, "[movable-rocks] probe diff "); p = put_s(p, PB[k].name);
+                    p = put_s(p, "+"); p = put_x(p, 4ull * i); p = put_s(p, " "); p = put_x(p, g_pv[w + i]);
+                    p = put_s(p, " -> "); p = put_x(p, v); *p = 0; dbg(buf); lines++;
+                }
+                g_pv[w + i] = v; g_page[w + i] = 0;
+            } else if (g_page[w + i] < 255) g_page[w + i]++;
+        }
+        w += n;
+    }
+}
+
 // ======== the per-frame hook ========
 typedef u64 (*npad_fn)(void *, s64, const void *);
 static npad_fn g_npad_orig;
@@ -632,9 +699,12 @@ static NOINLINE void tick(void) {
                 if (cfg_debug) dbg("[movable-rocks] debug 1: per-pass lines and cost per minute");
                 if (cfg_any_thread) dbg("[movable-rocks] test: any_thread 1, pockets change from any thread");
                 if (!cfg_enabled) { dbg("[movable-rocks] off by ini"); g_state = -1; }
+                else if (cfg_probe) { dbg("[movable-rocks] probe 1: log only, no row patch, no give, no sweep"); g_state = 2; }
                 else { patch_rows(); g_state = 1; }
             }
         }
+    } else if (g_state == 2) {
+        if ((g_calls & 31) == 0) probe();   // tick runs every 2nd hook call: a probe every 32 calls, about once a second
     } else if (g_state == 1) {
         if (!g_thread_logged) {
             g_thread_logged = 1;

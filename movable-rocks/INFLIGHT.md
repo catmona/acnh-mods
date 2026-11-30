@@ -422,11 +422,17 @@ README that a carried rock vanishes at the day change.
   before save; R11c logs the converted item, ship only on exactly one item + hole + count -1; day stamp under the live
   gate, one write, match the tree flow on full pockets. Verbatim: notes folder movable-rocks-lead3-ok-route1.md.
 
-## Successor 6 (movable-rocks-6, Nov 30, from about 4:10 PM): own-island check + kind readers (static)
+## Successor 6 (movable-rocks-6, Nov 30, from about 3:55 PM): own-island check + kind readers (static)
 - Archived movable-rocks-5. Two sonnet workers, both partial. Notes in the lead 3 folder: movable-rocks-6-addendum.md
-  (sent to lead 3 about 4:45 PM), -own-island.md, -kind-readers.md.
+  (sent to lead 3 about 4:12 PM), -own-island.md, -kind-readers.md.
 - No narrower lever than the field kind: the shovel's dig vs hit is 0x21f7c24 by kind (trees {1,3,5,7,9,0xa,0x20} ->
   5 dig, rock 0x2e -> 0xc hit). Minimal swap = kind + DigItem per rock row; 860 kind readers (75 test 0x2e, 58 tree).
   Proposed: swap only while own island + alone + fruit > 0 + shovel in hand. Held-tool read not found.
 - Own island: candidate u32 [[main+0x4ab27a8]]+0x200 == 0 (unproven); alone = 8 slots' u8 +0x13d4 count == 1.
   Asked lead 3 for a log-only round R11a (home, mystery island, home) before the swap build. Waiting for the OK.
+- Lead 3 OKed R11a (log-only), then a targeted static pass on state-writing readers (one sonnet worker, running:
+  notes movable-rocks-6-state-readers.md), then the swap build; R11c must shot the rock still blocking movement.
+- Probe build: ini `probe = 1` (test only) = log-only state 2: place (fields+0x200, map), present bits, sess+0x476,
+  and a quiet-word diff of fields[0,0x300), local info block, mgr+0x20+idx*0x740 block, sess+0x400[0,0x100).
+  subsdk8 md5 6a0f070d, staged C:/Users/goldy/acnh-mods-test/inst11a. Lock taken 4:16 PM; R11a worker running
+  (brief: lead 3 notes folder movable-rocks-r11a-brief.md).
