@@ -84,16 +84,18 @@ Other people's mods, ported to run on Peanuts Native:
 The [ACNH modding wiki](https://acnhmodding.github.io/) is the place to start for ACNH modding: how mods are made,
 the file formats, and the tools. Its community's feedback shaped these mods: put what can be data in the game's tables
 instead of code, and check the game's code before patching it, so after a game update a mod turns itself off instead
-of patching the wrong place (movable rocks does this now).
+of patching the wrong place (movable rocks and outfit swap do this now).
 
 These mods use or work with the community's tools:
 
 - [ACNH Mod Manager](https://acnhmodding.github.io/tools/mod-manager/) (Rafa): merges table edits from many mods.
-  Movable rocks ships its table edits for it.
+  Movable rocks and outfit swap ship their table edits for it.
 - [Heaven Tool](https://github.com/acnhmodding/HeavenTool) (Rafa): opens and edits the game's BCSV tables.
 - [CRCPedia](https://alexislours.github.io/crcpedia/): the names behind the tables' hashed column names.
 - [additions-patches](https://github.com/Rafacasari/additions-patches) (Rafa): its check of each hooked function's
-  first words before patching is the model for movable rocks' update guard.
+  first words before patching is the model for the update guards in movable rocks and outfit swap.
+- [AeonSake.NintendoTools](https://github.com/AeonSake/NintendoTools): outfit swap's msgtool uses it (the Mod
+  Manager's library) to add its message labels to the user's own message archives.
 - [auto-rstb](https://github.com/Rafacasari/auto-rstb) (Rafa) and Heaven Tool fix the RSTB on Switch and emulators;
   the RSTB Fixer above does it for Peanuts.
 

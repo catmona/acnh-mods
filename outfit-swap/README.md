@@ -248,11 +248,5 @@ on by mistake.
 
 ## Credits
 
-- The [ACNH modding wiki](https://acnhmodding.github.io/) and its community, whose feedback led to the table route
-  and the update checks.
-- The [ACNH Mod Manager](https://acnhmodding.github.io/tools/mod-manager/) and Heaven Tool, for merging and editing
-  the tables and messages.
-- [AeonSake.NintendoTools](https://github.com/AeonSake/NintendoTools), for reading and writing the message archives.
-- CRCPedia, for the table column names behind the hashes.
-- The RSTB Fixer, for the size table rule.
-- Rafacasari's [additions-patches](https://github.com/Rafacasari/additions-patches), for the fingerprint check.
+The tools and people behind the table route and the update checks are credited in the root README, Community and
+tools.
