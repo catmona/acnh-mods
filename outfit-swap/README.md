@@ -36,6 +36,22 @@ to another mod that also ships a `subsdk7`. No settings file.
 Only for ACNH 3.0.3 (main build `ff1d1c05670db6021c85b624a710b963`). The patch is keyed to that build, so on any other
 version it does nothing.
 
+### Optional: the tables, for the ACNH Mod Manager
+
+`outfit-swap-tables.zip` holds the mod's table and text edits as data (see "What is data and what is code"):
+`romfs/Bcsv/ItemParam.bcsv` with the Nook Stop row, the name `Swim Suit Swap` in every `romfs/Message/String_*`
+archive and the Details text in every `romfs/Message/Dialog_*` archive. Add it to the
+[ACNH Mod Manager](https://acnhmodding.github.io/tools/mod-manager/) together with your other table and text mods,
+and the Mod Manager merges them into one set of files and builds the size table (`ResourceSizeTable.srsizetable`) for
+the result, so the zip leaves that file out.
+
+Don't unzip it onto an SD card or add it on its own next to other table mods. A table or message file replaces the
+whole file, so it would hide every item and name another mod (Jubbsticks' Additions, ACNH Combined and others) adds,
+or theirs would hide ours. The release zip is built from an unmodded 3.0.3 dump; `tools/tables.py` applies the same
+edits to any set of files (see "Build").
+
+You don't need it: without it, or where another mod's file wins over it, the module makes the same edits in memory.
+
 ## Use
 
 - Stand still on land with nothing open, then hold D-pad Down for about 1 second (timed by the system clock, so the
@@ -78,8 +94,9 @@ table in `tools/build.py`, each with where it was found.
 
 Seven more hooks, each at a function's first instruction:
 
-- **Item table load** (`main+0x1962ed0`): before the game indexes ItemParam, the mod turns one unused row into the
-  entry. It takes the row of item `0x43d` if that row is still a `DummyFtr` that is `NotAvailable` (in vanilla and in
+- **Item table load** (`main+0x1962ed0`): before the game indexes ItemParam, the mod finds the entry's row. If row
+  `0x43d` already has the book's kind, `DummyHowtoBook` (the tables zip's `ItemParam.bcsv` was loaded), it leaves the table as it
+  is and logs `nook stop: from the tables`. Otherwise it turns one unused row into the entry. It takes the row of item `0x43d` if that row is still a `DummyFtr` that is `NotAvailable` (in vanilla and in
   Jubbsticks' Additions it is), otherwise the first such row, and copies the Tool Ring book row (`0x2590`) over it,
   keeping the row's own id. A `DummyFtr`/`NotAvailable` row is a placeholder: its kind is a dummy and its route
   says no source gives it, so nothing in the game should give or place that id (reasoning from those two fields,
@@ -89,26 +106,53 @@ Seven more hooks, each at a function's first instruction:
   to right after the upgrades at the top (the 78 `MileExchange*`/`SonkatsuRewardShop` items, the Nook Miles Ticket
   among them), or first when there are none. Once the player has bought it (flag 975 set), or when the flag store cannot
   be read, it is taken out of the page's items before the filter, so it is not listed.
-- **Item name** (`main+0x1b0bafc`): the copied row's label has no text, so for that id the mod writes
-  `Swim Suit Swap` into the game's name buffer.
+- **Item name** (`main+0x1b0bafc`): for that id the mod lets the game write the name first. The tables zip's
+  `String_*` archives give the row's label (`DummyHowtoBook_01085`) the text `Swim Suit Swap`; when the archive that
+  was loaded has no text for it (no tables zip, or Jubbsticks' `String_USen` won), the name comes back empty and the
+  mod writes `Swim Suit Swap` into the game's name buffer.
 - **Purchase done** (`main+0xce1710`) and **ticket demo** (`main+0xca6944`): for that id it sets player flag 975
   (unnamed and unused in vanilla and Jubbsticks), clears the book's follow-up results and skips the "you got a
   book" demo, since there is no book.
 - **Details** (`main+0x3123f70`) and **message label lookup** (`main+0x3a0d9a0`): X "Details" opens a popup only for
   rows the game has a message label for, so for that id the mod does what the game does for its own rows with the
-  label `SwimSwp` (the list's label string holds 7 characters): it copies it into the list's label string and opens the popup. The label lookup, which every
-  message passes through, compares the label and for that one returns the mod's own text: "Swim Suit Swap: Hold
-  D-pad Down about 1 second outside, standing still with empty hands, to put on the wet suit from your pockets or take
-  it off." Any other label costs about 38 instructions there.
+  label `SwimSwp` (the list's label string holds 7 characters): it copies it into the list's label string and opens the popup. The tables zip's `Dialog_*` archives hold that label's
+  text: "Swim Suit Swap: Hold D-pad Down about 1 second outside, standing still with empty hands, to put on the wet
+  suit from your pockets or take it off." The label lookup, which every message passes through, compares the label;
+  for `SwimSwp` it runs the game's lookup first and returns the mod's own copy of that text only when the loaded
+  archive has none. Any other label costs about 38 instructions there.
 
 If the table has no free row or no Tool Ring book row, the mod logs it and leaves the swap unlocked, and the other
 six hooks do nothing. The flag is saved with the player, so the unlock survives restarts. A save played without the
 mod ignores it: 3.0.3 reads player flags only by name, and no name maps to slot 975 (main has no `0x3cf` immediate,
 and only the whole-array fills at save init touch that slot).
 
+### What is data and what is code
+
+The community's way is to make as much of a mod as possible data (tables and text), since data survives game
+updates better and the Mod Manager merges it with other mods. Here the Nook Stop row, its name and its Details text
+are data (the tables zip). The rest has to stay code: the hold and the outfit change, keeping the entry near the top
+of the list and out of it once bought, the purchase flag and skipping the book's demo, and routing X to a popup for a
+row the game has no Details for.
+
+Those parts are an exefs module plus a patch, not a Skyline plugin, so that one build runs on Peanuts Native too.
+Peanuts compiles the game's code ahead of time and doesn't allow code changes at run time. The module also keeps the
+data edits as a fallback in memory, made only when the loaded files lack them: without the tables zip, when another
+mod's `ItemParam.bcsv` or `String_USen` wins over it, or wherever no Mod Manager is used.
+
+### Game updates
+
+The module checks main's build id, the patch words it relies on, and 19 fingerprints of the game functions it calls
+or hooks. Each fingerprint is a hash of 20 bytes of the function (from its second instruction for a hooked one, since
+the first is the patch's branch), the same check the community's
+[additions-patches](https://github.com/Rafacasari/additions-patches) makes. On any mismatch it logs
+`off: game code not as expected at main+...` and installs nothing. The patch file is keyed to the 3.0.3 build id, so
+it doesn't apply to another version. A game update therefore turns the mod off instead of breaking the game; a new
+build is needed for the new version.
+
 ### Log
 
-The log has only events: `[outfit-swap] 0.8: on` at start, `nook stop: row <id>` at load, `nook stop: listed at
+The log has only events: `[outfit-swap] 0.9: on` at start (or `off: game code not as expected at main+<offset>`),
+`nook stop: row <id>` at load (`nook stop: from the tables, row <id>` when the tables zip's row was loaded), `nook stop: listed at
 <index>` when the entry's place in the list changes, `nook stop: bought, left out of the list` once after the
 purchase, `nook stop: details` per Details press, `nook stop: bought`, `nook stop: get demo skipped`, then per hold `locked: buy it at the Nook Stop`, `on`, `off`,
 `no wet suit in the pockets`, `pockets full, left on`, `not a wet suit, left on` or `pockets refused the change`, and
@@ -120,6 +164,14 @@ The IPS patch writes one branch at each of the eight hook sites and two small tr
 replaced; those eight words are the only game words in the IPS. Every site avoids the words Peanuts rewrites and the ones QoL Enhancements patches or checks at run time.
 
 ## Tested
+
+Release 0.9 (the tables as data, the update checks), on the same Thor on Dec 1, 2026 (a logging build of the same
+code), with the tables zip added as the last mod, so Jubbsticks' `ItemParam.bcsv` and `String_USen` won: the module
+started (`[outfit-swap] 0.9: on`, all 19 fingerprints matched) and made the row in memory (`nook stop: row
+0000043d`). The Nook Stop checks (name, Details, buying) with this build, and the order where the tables zip's files
+win, have not been run on the device yet. The selftest runs both paths in an emulator: the tables' row, name and
+Details text kept as loaded, and the in-memory edits when they are missing, and one changed byte in a fingerprinted
+function leaving every hook off.
 
 Release 0.6 (the Nook Stop unlock), on an AYN Thor (Peanuts Native 0.1.9) with the same mods, played by hand on
 Nov 30, 2026. Before buying, holding Down logged `locked: buy it at the Nook Stop` and nothing changed. Redeem Nook
@@ -165,9 +217,21 @@ for you, please open an issue and say which platform and version.
 ## Build
 
 ```
-py -P tools/build.py release out --main <decompressed 3.0.3 main> [--peanuts-tables <dir>] [--no-log]
+py -P tools/build.py release out --main <decompressed 3.0.3 main> [--peanuts-tables <dir>] [--romfs <dir>] [--no-log]
 py -P tools/selftest.py out <decompressed 3.0.3 main>
 ```
+
+`--romfs <romfs folder>` also writes `out/outfit-swap-tables.zip`. `<romfs folder>` is the romfs of your own ACNH
+3.0.3 dump, the folder holding `Bcsv/` and `Message/`. `py -P tools/tables.py <romfs folder> <out folder>` writes
+the edited files alone (with a size table raised for them, for a manual install), and
+`py -P tools/tables.py --check <romfs folder>` says whether an `ItemParam.bcsv` already holds the row edit. The
+messages are written by `tools/msgtool` (needs the .NET 8 SDK; built on first use) with AeonSake.NintendoTools, the
+Mod Manager's own library, and size table entries are raised by the RSTB Fixer rule.
+
+Nothing in the repo holds game code or game data:
+- the offsets are named in `tools/build.py`;
+- the fingerprints are hashes, not code;
+- the tables and messages come from your own dump at build time.
 
 Writes `out/subsdk7`, the bare `.ips`, `out/outfit-swap.zip` (Atmosphere and Peanuts) and
 `out/outfit-swap-emulators.zip` (one mod folder). Releases are built with `--no-log`, one binary for every platform. `--main` checks every hook site and gap
@@ -181,3 +245,14 @@ this repo's Releases, not in git.
 animation events after a put-on, to see whether the game plays them outside the wand's own action. It is a build
 flag, not a setting: release builds hold no wand code, so there is no settings file to read and nothing to switch
 on by mistake.
+
+## Credits
+
+- The [ACNH modding wiki](https://acnhmodding.github.io/) and its community, whose feedback led to the table route
+  and the update checks.
+- The [ACNH Mod Manager](https://acnhmodding.github.io/tools/mod-manager/) and Heaven Tool, for merging and editing
+  the tables and messages.
+- [AeonSake.NintendoTools](https://github.com/AeonSake/NintendoTools), for reading and writing the message archives.
+- CRCPedia, for the table column names behind the hashes.
+- The RSTB Fixer, for the size table rule.
+- Rafacasari's [additions-patches](https://github.com/Rafacasari/additions-patches), for the fingerprint check.
