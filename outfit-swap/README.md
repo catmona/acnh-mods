@@ -19,14 +19,14 @@ locked.
 Get the zip for your platform from the [latest release](https://github.com/catmona/acnh-mods/releases/latest). Both
 zips hold the same two files: `subsdk7` (the code) and `ff1d1c05670db6021c85b624a710b963.ips` (the patch that calls it).
 
-- **Peanuts Native (Android):** add `outfit-swap.zip` as a mod for ACNH (Install mod > Zip file). The mod order does
+- **Peanuts Native (Android):** add `outfit-swap.zip` as a mod for ACNH (long-press ACNH, Mods & Cheats > Add > A file). The mod order does
   not matter.
 - **Switch (Atmosphere):** unzip `outfit-swap.zip` to the root of your SD card. It puts `subsdk7` in
   `atmosphere/contents/01006F8002326000/exefs/` and the patch in `atmosphere/exefs_patches/outfit-swap/`.
 - **Ryujinx:** right-click the game, Open Mods Directory, and unzip `outfit-swap-emulators.zip` there, so you get
   `outfit-swap/exefs/` inside the game's mods folder. If the game starts without the mod, clear the PPTC cache
   (right-click the game, Cache Management).
-- **Eden, yuzu, Citron, Sudachi:** right-click the game, Open Mod Data Location, and unzip
+- **Eden, Citron, yuzu and the like:** right-click the game, Open Mod Data Location, and unzip
   `outfit-swap-emulators.zip` there (`outfit-swap/exefs/` inside it). Check that `outfit-swap` is ticked under the
   game's Add-Ons.
 
@@ -149,7 +149,8 @@ character was back in the outfit worn before. The character stayed controllable 
 code mismatch. The game keeps the other clothing slots as they were while the suit is on, so taking it off only has
 to empty the suit slot.
 
-Not yet tested on a Switch or an emulator; only on Peanuts. The release is built with `--no-log`, so it makes no
+Not yet tested on a Switch or an emulator; only on Peanuts. The Switch and emulator steps follow the mod loaders of
+Atmosphere, Ryujinx, Eden and Citron, read from their source code. The release is built with `--no-log`, so it makes no
 debug log call (`svcOutputDebugString`, which the game's permissions on a Switch may not allow). If it does not work
 for you, please open an issue and say which platform and version.
 
