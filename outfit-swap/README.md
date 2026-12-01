@@ -81,8 +81,8 @@ Seven more hooks, each at a function's first instruction:
   not a search of every table). No ItemParam copy is made (the heaps are full at the 60 fps cap).
 - **Nook Stop list** (`main+0x3126040`): the game lists the copied row itself, then sorts the list by kind, which
   puts it among the Nook Inc. goods. The mod runs the game's list filter itself and, after its sort, moves the entry
-  to right after the upgrades at the top (the 78 `MileExchange*`/`SonkatsuRewardShop` items and the Nook Miles
-  Ticket), or first when there are none. Once the player has bought it (flag 975 set), or when the flag store cannot
+  to right after the upgrades at the top (the 78 `MileExchange*`/`SonkatsuRewardShop` items, the Nook Miles Ticket
+  among them), or first when there are none. Once the player has bought it (flag 975 set), or when the flag store cannot
   be read, it is taken out of the page's items before the filter, so it is not listed.
 - **Item name** (`main+0x1b0bafc`): the copied row's label has no text, so for that id the mod writes
   `Swim Suit Swap` into the game's name buffer.
@@ -101,7 +101,7 @@ six hooks do nothing. The flag is saved with the player, so the unlock survives 
 
 ### Log
 
-The log has only events: `[outfit-swap] 0.7: on` at start, `nook stop: row <id>` at load, `nook stop: listed at
+The log has only events: `[outfit-swap] 0.8: on` at start, `nook stop: row <id>` at load, `nook stop: listed at
 <index>` when the entry's place in the list changes, `nook stop: bought, left out of the list` once after the
 purchase, `nook stop: details` per Details press, `nook stop: bought`, `nook stop: get demo skipped`, then per hold `locked: buy it at the Nook Stop`, `on`, `off`,
 `no wet suit in the pockets`, `pockets full, left on`, `not a wet suit, left on` or `pockets refused the change`.

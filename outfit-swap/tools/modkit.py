@@ -8,13 +8,15 @@ How a hook works (layout independent, with or without QoL):
   gap3        <the displaced instruction> ; b site+4
 The slot sits in main's bss slack (zero at load). Our module's DT_INIT checks the IPS words, then writes the stub
 address there. With no module (or a check that fails) the slot stays zero and the site runs as vanilla through gap3.
-The stub saves x0-x30 and NZCV, calls the handler with a pointer to the saved registers, restores them (a handler may
-change them) and returns through gap3, or with `ret` when the handler returns non-zero (the handler replaced the
-function; it sets regs[0] for the return value).
+The stub (build.py stub()) saves x0-x8 and x30, the registers a caller expects at a function's first instruction
+besides the callee-saved ones the handler keeps; flags are not kept (no caller expects them across a call). It calls
+the handler with a pointer to the saved registers, restores them (a handler may change them) and returns through gap3,
+or with `ret` when the handler returns non-zero (the handler replaced the function; it sets regs[0] for the return
+value).
 
 Rules this keeps: no data in text (Peanuts' xmod reads every text word as a possible far b/bl), no x18, no adrp across
 modules, sites and gaps outside Peanuts' rewritten words and QoL's 151 sites."""
-import struct, hashlib, io, zipfile
+import struct, hashlib, io, zipfile, re
 
 BUILD_ID = 'ff1d1c05670db6021c85b624a710b963'
 TITLE = '01006F8002326000'
@@ -108,7 +110,8 @@ class Module:
         (self.bss_vars if bss else self.data_vars)[name] = size
 
     def s(self, text):
-        """Address of a C string in ro (0 until layout; generate the text twice)."""
+        """Address of a C string in ro, or of raw bytes (8-aligned, as given: tables, UTF-16 text) when `text` is
+        bytes. 0 until layout; generate the text twice. All data goes here, never into text (rules above)."""
         self.strings.setdefault(text, None)
         return self.str_addr.get(text, 0)
 
@@ -131,7 +134,9 @@ class Module:
         rela_off = len(ro); ro += b'\0' * 24
         self.str_addr = {}
         for s in self.strings:
-            self.str_addr[s] = TEXT + len(ro); ro += s.encode() + b'\0'
+            if isinstance(s, bytes):
+                while len(ro) % 8: ro += b'\0'
+            self.str_addr[s] = TEXT + len(ro); ro += s if isinstance(s, bytes) else s.encode() + b'\0'
         # Peanuts maps modules in 16 KiB pages and seals [0, round_up_16K(text end)) read+execute: every segment
         # starts on a 16 KiB boundary (text_max is a multiple of 0x4000)
         assert TEXT % 0x4000 == 0
@@ -163,6 +168,8 @@ class Module:
 
     def build(self, text_src, data_init=None):
         """text_src starts at text+8 and must begin with the init function."""
+        data = re.findall(r'^\s*(\.(?!balign\b)[a-z0-9]+)', text_src, re.M)
+        assert not data, f'data directive(s) in text: {sorted(set(data))}; put tables and text in ro with Module.s'
         body = asm(text_src, 8)
         text = asm('b 8', 0) + struct.pack('<I', self.mod0) + body
         assert len(text) <= self.text_max, f'text {len(text):#x} > {self.text_max:#x}'

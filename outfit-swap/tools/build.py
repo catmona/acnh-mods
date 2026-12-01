@@ -1,7 +1,7 @@
 """Build the outfit-swap mod for ACNH 3.0.3 (main build ff1d1c05...).
 
 Usage: build.py release <out dir> [--main <decompressed main image>] [--peanuts-tables <dir>] [--no-log] [--debug]
-  release  D-pad Down held 40 frames while the local player stands idle (cWait) wears the first wet suit in the
+  release  D-pad Down held 1 s (system tick) while the local player stands idle (cWait) wears the first wet suit in the
            pockets, or puts the worn wet suit back in a free pocket slot (with full pockets it stays on). Like wearing
            it from the pockets: the game's own pocket remove/add under the pockets' gate, then its OutfitChange action
   --main   the user's own main, decompressed (tools in acnh-qol-peanuts: nso.py). Checks the site and its gaps.
@@ -510,7 +510,6 @@ def list_handler():
     (UPGRADE_IDS, the ticket included), the rest moving up one. Logs each change of state once: 'listed at <index>'
     / 'bought, left out of the list'. --debug: logs L's count and first ids after each call. First check: `nook` is
     0 -> out (3 instrs)."""
-    tab = ', '.join(f'{i:#x}' for i in UPGRADE_IDS)
     ret = M.a(f'ret_{[h.handler for h in HOOKS].index("list")}')
     return f'''
 h_list:
@@ -615,7 +614,7 @@ str x9, [x13, x11, lsl #3]
 mov x11, x14
 b li_rm
 li_rmd:
-adr x12, li_upg
+{addr('x12', M.s(struct.pack(f'<{len(UPGRADE_IDS)}H', *UPGRADE_IDS)))}
 mov x11, #0
 li_p:
 cmp x11, x15
@@ -674,9 +673,6 @@ ret
 li_zero:
 mov w0, #0
 ret
-li_upg:
-.short {tab}
-.balign 4
 '''
 
 
@@ -937,7 +933,6 @@ def label_handler():
     """h_lbl(regs) at the msbt label lookup (msbt x0, label x1, result x8): for DT_LABEL, {DT_TEXT, its length in
     chars} into [x8] (as the lookup gives a found label: no terminator counted) and return. Every message lookup in
     the game passes here: first check, the label's bytes against DT_LABEL up to the first difference."""
-    text = ', '.join(str(ord(c)) for c in DT_TEXT)
     assert all(0 < ord(c) < 0x10000 for c in DT_TEXT)
     return f'''
 h_lbl:
@@ -951,7 +946,7 @@ cmp w11, w12
 b.ne lb_zero
 cbnz w11, lb_c
 ldr x8, [x0, #0x40]
-adr x9, lb_text
+{addr('x9', M.s(DT_TEXT.encode('utf-16-le') + bytes(2)))}
 str x9, [x8]
 {mov_imm('x9', len(DT_TEXT))}
 str w9, [x8, #8]
@@ -960,9 +955,6 @@ ret
 lb_zero:
 mov w0, #0
 ret
-lb_text:
-.short {text}, 0
-.balign 4
 '''
 
 

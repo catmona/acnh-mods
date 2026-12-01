@@ -90,6 +90,14 @@ def _recs(ips):
 def main():
     out, mainp = sys.argv[1], sys.argv[2]
     mod, bss = load_nso(os.path.join(out, 'subsdk7'))
+    # no data in text: Peanuts' xmod reads every text word as a possible far b/bl, and the module calls main only
+    # through registers, so every b/bl word in text must land inside the module's own text
+    text_end = struct.unpack_from('<I', mod, 4)[0]          # MOD0 sits at the start of ro, right after text
+    for k in range(0, text_end, 4):
+        w = struct.unpack_from('<I', mod, k)[0]
+        if w & 0x7c000000 == 0x14000000:
+            tgt = k + (((w & 0x3ffffff) ^ 0x2000000) - 0x2000000) * 4
+            assert 0 <= tgt < text_end, f'text word {w:#010x} at {k:#x} reads as a b/bl to {tgt:#x}, outside text'
     ips = open(os.path.join(out, f'{BUILD_ID}.ips'), 'rb').read()
     mimg = apply_ips(open(mainp, 'rb').read()[:0x5a06000], ips)
     u = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
