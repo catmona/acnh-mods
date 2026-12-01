@@ -146,8 +146,10 @@ Not checked on the device: walking into a planted rock.
   remake or event flag tables; shop, mail and Nook Miles reward tables weren't checked.
 - A second, name-based item query in the game (`main+0x1a12e40`, its "belongings" and "bag" questions) reads the
   item kind itself and isn't changed. Digging, receiving and planting don't call it directly.
-- Removing the mod loses the rocks you carry: when the game loads without it, a rock item in the pockets is gone (home
-  storage wasn't checked). Plant them first, or turn the mod off with `enabled = 0` instead, which keeps them.
+- Removing the mod loses the rocks you carry: when the game loads without it, a rock item in the pockets is gone. Rock
+  items in home storage or dropped on the ground weren't checked with the mod removed. Plant every rock first, or turn
+  the mod off with `enabled = 0` instead, which keeps them.
+- Remove the whole mod (both `subsdk8` and the `.ips` file). Leaving only one of them behind isn't supported.
 
 ## Build
 
