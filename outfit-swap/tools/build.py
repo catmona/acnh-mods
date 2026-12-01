@@ -111,6 +111,19 @@ RESULTS_BASE = 0x2c
 REC_FLAGS = 0x18300               # player data (PLAYER_DATA) + 0x18300: {base, offset} of the u16 player flag store,
 FLAG_SLOT = 975                   # 0x800 slots (0x264bce0); slot 975 has no name in vanilla (NHSE) or Jubbsticks
 NOOK_NAME = 'Swim Suit Swap'      # the shop's name for it
+# X "Details" on the Redeem list: the handler (a delegate, adr at 0x3127ae0) picks a message label by the row's route
+# or item id and opens the popup with it; any other id (ours) gets an empty label and no popup (0x3124c9c)
+DETAILS = 0x3123f70               # (page x0, event x1): event [x1+0x10] 0 = Details, 1 = vt[0xb0]; returns 1
+PG_LIST = 0x1c730                 # page: the list object L; L->vt[0x18](L) -> {u32 count, Item** items}
+PG_ROWS, PG_CURSOR = 0x1c1ac, 0x1c318   # page: s32 row index per cursor slot; u32 cursor slot (< 8, else 0)
+L_STATE, L_LABEL, L_CAP = 0x828, 0x838, 0x840   # L: popup state (3 = open), the label's FixedSafeString buf / cap
+PG_REQ, PG_REQ_I = 0x1f0, 0x200   # page: u32 requests [4], byte index; a -1 entry gets 4 (as 0x3124208-0x3124228)
+LABEL_FIND = 0x3a0d9a0            # msbt label lookup (msbt x0, const char* label x1) -> x8 {u16* text, s32 chars}
+DT_LABEL = 'SwimSuitSwap'         # our label: in no game msbt, so only our lookup hook answers it
+DT_TEXT = ('Swim Suit Swap:\n'
+           'Hold D-pad Down about 1 second outside,\n'
+           'standing still with empty hands, to put on\n'
+           'the wet suit from your pockets or take it off.')
 # the magic wand's effect, test builds only (--wand): animation-FSM events (outfit-swap-11 wand note)
 ANIM_POST = 0x16081d0             # (anim [player+0x60], const SafeString* name, 6, 0, 0)
 SAFESTRING_VT = 0x47f9760         # GOT 0x4ab2020; a SafeString is {vt+0x10, const char*}
@@ -134,7 +147,11 @@ HOOKS = [Hook('Wait', WAIT_UPDATE, 'sub sp, sp, #0xa0', WAIT_GAPS, 'wait'),
          Hook('List', SHOP_LIST, 'sub sp, sp, #0xc0', (0x3126034, 0x3122ab4, 0x312adc4), 'list'),
          Hook('Name', ITEM_NAME, 'stp x29, x30, [sp, #-0x40]!', (0x1b0c044, 0x1b0adc4, 0x1b0ad54), 'name'),
          Hook('Buy', BUY_DONE, 'sub sp, sp, #0x60', (0xcde9b4, 0xce6094, 0xcda094), 'buy'),
-         Hook('Demo', GET_DEMO, 'sub sp, sp, #0x20', (0xca8034, 0xca5134, 0xca4e24), 'demo')]
+         Hook('Demo', GET_DEMO, 'sub sp, sp, #0x20', (0xca8034, 0xca5134, 0xca4e24), 'demo'),
+         Hook('Details', DETAILS, 'sub sp, sp, #0x80', (0x311e684, 0x311e444, 0x311c074), 'det'),
+         Hook('Label', LABEL_FIND, 'ldr x10, [x0]', (0x3a0dc94, 0x3a0e354, 0x3a09094), 'lbl')]
+# Details and Label gaps (outfit-swap-14): 12-byte zero padding before a function, no reloc or branch into them, not
+# in movable rocks' IPS or the gap lists of compat-both-mods.md
 
 # the module's state, one bss block (x21 in the handler)
 ST_TICK, ST_BTN, ST_DN, ST_SIZE = 0x0, 0x8, 0x18, 0x20
@@ -686,6 +703,125 @@ ret
 ss_none:
 mov w0, #0xffff
 ret
+'''
+
+
+def details_handler():
+    """h_det(regs) at the Redeem list's Details handler (page x0, event x1): for event 0 on the row whose Item is
+    `nook`, do what the game does for its own labelled rows (0x31241c4-0x312422c) with DT_LABEL: copy it into the list
+    object's label string, popup state 3, page request 4 when the slot is -1; return 1. The row is found as the game
+    finds it (cursor slot -> row index -> L->vt[0x18] items). A label string too small for DT_LABEL: as vanilla (no
+    popup). First check: `nook` 0 or another event -> out."""
+    n = len(DT_LABEL)
+    return f'''
+h_det:
+{addr_ld('x9', M.a('nook'))}
+cbz x9, dt_zero
+ldr x10, [x0, #8]
+ldr w10, [x10, #0x10]
+cbnz w10, dt_zero
+stp x29, x30, [sp, #-0x40]!
+mov x29, sp
+stp x19, x20, [sp, #0x10]
+stp x21, x22, [sp, #0x20]
+stp x23, x24, [sp, #0x30]
+mov x23, x0
+mov x22, x9
+ldr x19, [x0]
+{mov_imm('x9', PG_ROWS)}
+add x9, x19, x9
+{mov_imm('x10', PG_CURSOR)}
+ldr w10, [x19, x10]
+cmp w10, #8
+csel x10, x10, xzr, lo
+ldrsw x21, [x9, x10, lsl #2]
+{mov_imm('x20', PG_LIST)}
+add x20, x19, x20
+ldr x8, [x20]
+ldr x8, [x8, #0x18]
+mov x0, x20
+blr x8
+ldr w9, [x0]
+cbz w9, dt_out
+sub w9, w9, #1
+cmp w9, w21
+b.lo dt_out
+ldr x8, [x0, #8]
+ldr x8, [x8, x21, lsl #3]
+cbz x8, dt_out
+ldrh w9, [x8]
+cmp w9, w22
+b.ne dt_out
+ldr x9, [x20, #{L_LABEL:#x}]
+cbz x9, dt_out
+ldr w10, [x20, #{L_CAP:#x}]
+cmp w10, #{n + 1}
+b.lt dt_out
+{addr('x11', M.s(DT_LABEL))}
+dt_c:
+ldrb w12, [x11], #1
+strb w12, [x9], #1
+cbnz w12, dt_c
+mov w9, #3
+str w9, [x20, #{L_STATE:#x}]
+add x9, x19, #{PG_REQ:#x}
+ldrb w10, [x19, #{PG_REQ_I:#x}]
+ldr w11, [x9, x10, lsl #2]
+cmn w11, #1
+b.ne dt_log
+mov w11, #4
+str w11, [x9, x10, lsl #2]
+dt_log:
+{addr('x0', M.s(TAG + 'nook stop: details'))}
+bl dbg
+mov x9, #1
+str x9, [x23]
+mov w0, #1
+b dt_ret
+dt_out:
+mov w0, #0
+dt_ret:
+ldp x23, x24, [sp, #0x30]
+ldp x21, x22, [sp, #0x20]
+ldp x19, x20, [sp, #0x10]
+ldp x29, x30, [sp], #0x40
+ret
+dt_zero:
+mov w0, #0
+ret
+'''
+
+
+def label_handler():
+    """h_lbl(regs) at the msbt label lookup (msbt x0, label x1, result x8): for DT_LABEL, {DT_TEXT, its length in
+    chars} into [x8] (as the lookup gives a found label: no terminator counted) and return. Every message lookup in
+    the game passes here: first check, the label's bytes against DT_LABEL up to the first difference."""
+    text = ', '.join(str(ord(c)) for c in DT_TEXT)
+    assert all(0 < ord(c) < 0x10000 for c in DT_TEXT)
+    return f'''
+h_lbl:
+ldr x9, [x0, #8]
+cbz x9, lb_zero
+{addr('x10', M.s(DT_LABEL))}
+lb_c:
+ldrb w11, [x9], #1
+ldrb w12, [x10], #1
+cmp w11, w12
+b.ne lb_zero
+cbnz w11, lb_c
+ldr x8, [x0, #0x40]
+adr x9, lb_text
+str x9, [x8]
+{mov_imm('x9', len(DT_TEXT))}
+str w9, [x8, #8]
+mov w0, #1
+ret
+lb_zero:
+mov w0, #0
+ret
+lb_text:
+.short {text}, 0
+.balign 4
 '''
 
 
@@ -1248,7 +1384,8 @@ def gen():
     for v, n in (('nook', 8), ('armed', 8), ('listed', 8), ('wand_n', 8), ('hexbuf', 0x80)): M.var(v, n, bss=True)
     return (init(HOOKS) + dbg() + dbg_hex() + flag_ptr() + suit_slot() + find_suit() + gate()
             + ''.join(stub(i, h) for i, h in enumerate(HOOKS)) + wait_handler() + load_handler() + list_handler()
-            + name_handler() + shop_selected() + buy_handler() + demo_handler() + (wand_fx() if WAND else ''))
+            + name_handler() + shop_selected() + buy_handler() + demo_handler() + details_handler() + label_handler()
+            + (wand_fx() if WAND else ''))
 
 
 def main():

@@ -508,8 +508,9 @@ IDLE_MAX = 60                       # a hook's cheap path: the site, 3 gap words
 
 
 def hook_tests(u, env, calls, logs, count):
-    """The five Nook Stop hooks, each entered from its site: h_load against a fake bcsv in mapped memory, h_list on a
-    fake page, h_name on a fake message text object, h_buy and h_demo on a fake flow action. A fall-through is a code
+    """The seven Nook Stop hooks, each entered from its site: h_load against a fake bcsv in mapped memory, h_list on a
+    fake page, h_name on a fake message text object, h_buy and h_demo on a fake flow action, h_det on a fake Redeem
+    page and list object, h_lbl on label strings. A fall-through is a code
     hook at site+4 (it stops the run there); a return to the caller is x30 = RET. Each call also checks that x1-x8,
     x19-x29, x30, sp and d8-d15 are what the caller gave, and that x0 is regs[0] as the handler left it."""
     TAG = build.TAG
@@ -520,7 +521,7 @@ def hook_tests(u, env, calls, logs, count):
     idle_regs = {}
 
     def stop(uc, a, sz, ud): st['fell'] = True; uc.emu_stop()
-    for n in ('Load', 'List', 'Name', 'Buy', 'Demo'):
+    for n in ('Load', 'List', 'Name', 'Buy', 'Demo', 'Details', 'Label'):
         u.hook_add(UC_HOOK_CODE, stop, None, MAIN + site[n] + 4, MAIN + site[n] + 4)
     VT10 = STUB + 0xc000                # the name object's vt[0x10] stand-in
     u.mem_write(VT10, asm('mov x0, #0\n' + CLOB, VT10))
@@ -774,6 +775,72 @@ def hook_tests(u, env, calls, logs, count):
     assert fell and not logs
     idle['demo'] = n_unarmed; idle['demo armed, other item'] = n_o
     print('demo: armed + nook item -> returns 1, armed cleared, logged; not armed: fell through; armed, other item: cleared')
+
+
+    # ---- h_det -----------------------------------------------------------------------------------------------------
+    PG, EV, ARR, ITEMS, IT = NK + 0x60000, NK + 0x85000, NK + 0x81000, NK + 0x82000, NK + 0x83000
+    L = PG + build.PG_LIST; LBUF = NK + 0x84000; VTL = NK + 0x80000
+    LFN = STUB + 0xc400                 # L->vt[0x18] stand-in: returns ARR
+    u.mem_write(LFN, asm(f'{mov_imm("x0", ARR)}\n' + CLOB, LFN))
+    u.hook_add(UC_HOOK_CODE, lambda uc, a, sz, ud: calls.append(('items', uc.reg_read(X(0)))), None, LFN, LFN)
+    q(L, VTL); q(VTL + 0x18, LFN); q(ARR + 8, ITEMS)
+    for k in range(4): q(ITEMS + 8 * k, IT + 0x10 * k); q(IT + 0x10 * k, 0x100 + k)
+
+    def det(item, nook=NOOK, event=0, count=4, slot=2, row=1, cap=0x40, req=-1):
+        if row < 4: q(IT + 0x10 * row, item, 2)
+        q(ARR, count, 4); q(PG + build.PG_CURSOR, slot, 4)
+        for k in range(8): q(PG + build.PG_ROWS + 4 * k, row if k == (slot if slot < 8 else 0) else 7, 4)
+        q(L + build.L_LABEL, LBUF); q(L + build.L_CAP, cap, 4); u.mem_write(LBUF, b'\xaa' * 0x40)
+        q(L + build.L_STATE, 0x55, 4); u.mem_write(PG + build.PG_REQ_I, bytes([3]))
+        for k in range(4): q(PG + build.PG_REQ + 4 * k, 2, 4)
+        q(PG + build.PG_REQ + 4 * 3, req & 0xffffffff, 4)
+        q(EV + 0x10, event, 4); setvar('nook', nook)
+        r = hcall('Details', x0=PG, x1=EV)
+        for k in range(4): q(IT + 0x10 * k, 0x100 + k, 2)
+        return r
+
+    lab = lambda: bytes(u.mem_read(LBUF, 0x40))
+    want_lab = build.DT_LABEL.encode() + b'\0'
+    for slot in (2, 9):                                                     # a slot of 8 or more reads slot 0, as the game
+        fell, x0, n_det = det(NOOK, slot=slot)
+        assert not fell and x0 == 1 and lab() == want_lab + b'\xaa' * (0x40 - len(want_lab)), (slot, fell, lab()[:16])
+        assert rd(L + build.L_STATE, 4) == 3 and rd(PG + build.PG_REQ + 12, 4) == 4, slot
+        assert ('items', L) in calls and said(TAG + 'nook stop: details'), (calls, logs)
+    fell, x0, _ = det(NOOK, req=1)                                          # a pending request is kept
+    assert not fell and x0 == 1 and rd(L + build.L_STATE, 4) == 3 and rd(PG + build.PG_REQ + 12, 4) == 1
+    fell, _, _ = det(NOOK, cap=len(want_lab))                               # just fits
+    assert not fell and lab()[:len(want_lab)] == want_lab
+    for what, kw in (('other id', dict(item=NOOK + 1)), ('nook 0', dict(item=NOOK, nook=0)),
+                     ('event 1', dict(item=NOOK, event=1)), ('row out of range', dict(item=NOOK, row=4, count=4)),
+                     ('no items', dict(item=NOOK, count=0)), ('label too small', dict(item=NOOK, cap=len(want_lab) - 1))):
+        fell, _, n = det(**kw)
+        assert fell and lab() == b'\xaa' * 0x40 and rd(L + build.L_STATE, 4) == 0x55 and rd(PG + build.PG_REQ + 12, 4) == 0xffffffff, what
+        assert not logs, (what, logs)
+        if what == 'nook 0': idle['details ' + what] = n            # 'other id' runs only on an X press
+    print(f'details: label {build.DT_LABEL!r}, state 3, request 4 (pending kept), logged; other id, nook 0, event 1, '
+          f'row out of range, no items, label too small: fell through, untouched; {n_det} instructions')
+
+    # ---- h_lbl -----------------------------------------------------------------------------------------------------
+    KEY, MSBT, RES = NK + 0x86000, NK + 0x88000, NK + 0x87000
+    q(MSBT, NK + 0x89000)
+
+    def lbl(label):
+        if label is not None: u.mem_write(KEY, label + b'\0')
+        u.mem_write(RES, b'\xaa' * 16)
+        return hcall('Label', x0=MSBT, x1=0 if label is None else KEY, x8=RES)
+
+    fell, _, n_lbl = lbl(b'3019')                                           # learns the idle fall-through first
+    for what in (b'3019', b'SwimSuit', build.DT_LABEL.encode() + b'X', b'swimSuitSwap', b'', None):
+        fell, _, n = lbl(what)
+        assert fell and bytes(u.mem_read(RES, 16)) == b'\xaa' * 16 and not logs, what
+    idle['label'] = n_lbl
+    fell, x0, n = lbl(build.DT_LABEL.encode())
+    tp, tl = rd(RES, 8), rd(RES + 8, 4)
+    assert not fell and x0 == MSBT and tl == len(build.DT_TEXT) and rd(RES + 12, 4) == 0xaaaaaaaa, (fell, hex(x0), tl)
+    got = bytes(u.mem_read(tp, 2 * tl + 2)).decode('utf-16-le')
+    assert got == build.DT_TEXT + '\0' and MOD <= tp < MOD + 0x100000 and not logs, got
+    print(f'label: {build.DT_LABEL!r} -> {tl} chars of DT_TEXT (terminated), {n} instructions; '
+          f'other labels, prefixes, null: fell through ({n_lbl} instructions idle)')
 
     for k, v in idle.items():
         hook, _, case = k.partition(' ')

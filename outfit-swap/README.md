@@ -5,7 +5,9 @@ while your character stands still: the first hold wears the wet suit from your p
 pockets and your clothes show again. It works like wearing the suit from the pockets yourself.
 
 You unlock it once per player: the Nook Stop in Resident Services sells `Swim Suit Swap` under Redeem Nook Miles,
-for the same miles as the Tool Ring book. Until you buy it, holding Down only logs that it is locked.
+for the same miles as the Tool Ring book. It is listed with the upgrades near the top, its Details (X) say what it
+does and how to use it, and once bought it leaves the list. Until you buy it, holding Down only logs that it is
+locked.
 
 ## Install
 
@@ -23,8 +25,8 @@ version it does nothing.
 
 ## Use
 
-- Stand still on land with nothing open, then hold D-pad Down for about 40 frames (about 1.3 seconds at the game's 30 fps,
-  0.7 seconds at 60). It fires once per hold.
+- Stand still on land with nothing open, then hold D-pad Down for about 1 second (timed by the system clock, so the
+  same at 30 and 60 fps). It fires once per hold.
 - **Put on:** you need a wet suit in your pockets. It wears the first one it finds (first pocket page, then the
   second), and that pocket slot is left empty, as when you wear it from the pockets. The game keeps your clothes
   under it. With no wet suit in your pockets, holding Down does nothing.
@@ -42,21 +44,21 @@ after a restart and the next hold takes it off. Your storage and dresser are nev
 
 One hook at the top of the player's idle state update (`main+0x226af00`). Each frame it checks that the player is
 the local one and not paused, then reads one controller state, taking full key and handheld in turn, and keeps each
-one's last buttons. A frame counts toward the hold only when that frame's read shows Down; a hold fires after 20
-such reads, about 40 frames. On that frame it reads the suit slot from the player's save record and finds the
+one's last buttons. The first fresh read that shows Down starts the hold and keeps the system tick; the hold fires
+on the first fresh Down read at least 1 second later, and a read without Down ends it. On that frame it reads the suit slot from the player's save record and finds the
 pockets the way the game's own pocket add does. It changes the pockets first with the game's own functions, inside
 the pockets' lock and change notice: put on empties the suit's pocket slot, take off adds the worn suit to the first
 free slot. Then it requests action `0x26` (OutfitChange) with one `{item, slot}` pair, the order the pockets' Wear
 uses. Slot 4 is the suit slot; an empty item is `0xfffe`. On that frame the vanilla update is skipped, so nothing else
 asks for an action over it.
 
-The cost per idle frame is 90-92 instructions of the mod's own (counted by the selftest; 0.3 took 129 and two
-controller reads); the frame that puts the suit on takes about 320. Every main offset the mod uses is named in one
+The cost per idle frame is about 92 instructions of the mod's own (counted by the selftest; 0.3 took 129 and two
+controller reads); the frame that puts the suit on takes about 345. Every main offset the mod uses is named in one
 table in `tools/build.py`, each with where it was found.
 
 ### The Nook Stop unlock
 
-Five more hooks, each at a function's first instruction:
+Seven more hooks, each at a function's first instruction:
 
 - **Item table load** (`main+0x1962ed0`): before the game indexes ItemParam, the mod turns one unused row into the
   entry. It takes the row of item `0x43d` if that row is still a `DummyFtr` that is `NotAvailable` (in vanilla and in
@@ -64,23 +66,33 @@ Five more hooks, each at a function's first instruction:
   keeping the row's own id. A `DummyFtr`/`NotAvailable` row is a placeholder: its kind is a dummy and its route
   says no source gives it, so nothing in the game should give or place that id (reasoning from those two fields,
   not a search of every table). No ItemParam copy is made (the heaps are full at the 60 fps cap).
-- **Nook Stop list** (`main+0x3126040`): adds the entry once while the player has not bought it.
+- **Nook Stop list** (`main+0x3126040`): the game lists the copied row itself, sorted by its kind among the Nook
+  Inc. goods. The mod takes it out of the page's items and puts it back right after the upgrades at the top (the 78
+  `MileExchange*`/`SonkatsuRewardShop` items), or first when there are none. Once the player has bought it (flag 975
+  set), or when the flag store cannot be read, it is left out of the list.
 - **Item name** (`main+0x1b0bafc`): the copied row's label has no text, so for that id the mod writes
   `Swim Suit Swap` into the game's name buffer.
 - **Purchase done** (`main+0xce1710`) and **ticket demo** (`main+0xca6944`): for that id it sets player flag 975
   (unnamed and unused in vanilla and Jubbsticks), clears the book's follow-up results and skips the "you got a
   book" demo, since there is no book.
+- **Details** (`main+0x3123f70`) and **message label lookup** (`main+0x3a0d9a0`): X "Details" opens a popup only for
+  rows the game has a message label for, so for that id the mod does what the game does for its own rows with the
+  label `SwimSuitSwap`: it copies it into the list's label string and opens the popup. The label lookup, which every
+  message passes through, compares the label and for that one returns the mod's own text: "Swim Suit Swap: Hold
+  D-pad Down about 1 second outside, standing still with empty hands, to put on the wet suit from your pockets or take
+  it off." Any other label costs about 38 instructions there.
 
 If the table has no free row or no Tool Ring book row, the mod logs it and leaves the swap unlocked, and the other
-four hooks do nothing. The flag is saved with the player, so the unlock survives restarts.
+six hooks do nothing. The flag is saved with the player, so the unlock survives restarts.
 
 ### Log
 
-The log has only events: `[outfit-swap] 0.6: on` at start, `nook stop: row <id>` at load, `nook stop: listed`,
-`nook stop: bought`, `nook stop: get demo skipped`, then per hold `locked: buy it at the Nook Stop`, `on`, `off`,
+The log has only events: `[outfit-swap] 0.7: on` at start, `nook stop: row <id>` at load, `nook stop: listed at
+<index>` when the entry's place in the list changes, `nook stop: bought, left out of the list` once after the
+purchase, `nook stop: details` per Details press, `nook stop: bought`, `nook stop: get demo skipped`, then per hold `locked: buy it at the Nook Stop`, `on`, `off`,
 `no wet suit in the pockets`, `pockets full, left on`, `not a wet suit, left on` or `pockets refused the change`.
 
-The IPS patch writes one branch at each of the six hook sites and two small trampolines per hook in unused padding;
+The IPS patch writes one branch at each of the eight hook sites and two small trampolines per hook in unused padding;
 `subsdk7` holds the code. Every site avoids the words Peanuts rewrites and the ones QoL Enhancements patches or checks at run time.
 
 ## Tested
@@ -117,7 +129,6 @@ Not yet tested on a Switch. On a Switch, the game's permissions may not allow th
 - On Peanuts, any exefs patch makes Peanuts build a modded variant of the game.
 - It reads the controller styles the game itself reads: full key (a Pro Controller, or Peanuts' pad), handheld,
   and Joy-Cons held as a pair apart from the console. A single Joy-Con held sideways is not read.
-- The hold is counted in game frames, not in time: at a 60 fps cap it is half as long (about 0.7 seconds).
 
 ## Build
 
@@ -132,7 +143,7 @@ and bindings. The selftest runs the hook in an emulator (unicorn) against a fake
 `unicorn` and `lz4`. The decompressed main is the game's code: bring your own, never commit it. Release builds go in
 this repo's Releases, not in git.
 
-`--wand` builds a test `subsdk7` (version `0.6-wand-test`) that also posts the magic wand's spin and sparkle
+`--wand` builds a test `subsdk7` (version `0.7-wand-test`) that also posts the magic wand's spin and sparkle
 animation events after a put-on, to see whether the game plays them outside the wand's own action. It is a build
 flag, not a setting: release builds hold no wand code, so there is no settings file to read and nothing to switch
 on by mistake.
