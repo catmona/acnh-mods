@@ -28,6 +28,9 @@ STY_HH = SCR + 0x3fd8               # the style set GetNpadStyleSet reports for 
 RECP = SCR + 0x3fd0                 # what the player save getter returns
 PDP = SCR + 0x3fc8                  # what the player data getter returns
 ADD_RET, SET_RET, LOCK_RET = SCR + 0x3fc0, SCR + 0x3fb8, SCR + 0x3fb0    # what the pocket add / set and the lock return
+TICKW, FREQW = SCR + 0x3fa8, SCR + 0x3fa0    # what GetSystemTick / GetSystemTickFrequency return
+FREQ = 19_200_000                   # the Switch's system tick rate
+FPS = [30]                          # frames per second: each cWait frame moves the fake tick on by FREQ / FPS
 PD = 0x7400000000                   # the fake player data: holder at PD + HOLDER, pockets at PD + 0x1000
 LOCKO, UNLO, NOTEO = PD + 0x2100, PD + 0x2200, PD + 0x2300    # the gate's lock / unlock / notify objects
 SAVE_ROOT_VAL = 0x5a5a_0000_1234    # main's save root pointer (only passed through)
@@ -134,7 +137,7 @@ def main():
         build.PLT_NPAD_JOYDUAL: npad(BTNS_JD), build.PLT_NPAD_FULLKEY: npad(BTNS),
         build.PLT_NPAD_HANDHELD: npad(BTNS_HH), build.PLAYER_SAVE: ld('x0', RECP),
         build.PLAYER_DATA: ld('x0', PDP), build.POCKET_ADD: ld('x0', ADD_RET), build.POCKET_SET: ld('x0', SET_RET),
-        build.ANIM_POST: 'mov x0, #0\n',
+        build.ANIM_POST: 'mov x0, #0\n', build.PLT_TICK: ld('x0', TICKW), build.PLT_TICK_FREQ: ld('x0', FREQW),
         build.REQUEST_ACTION: f'{mov_imm("x9", CAP)}\nstr x1, [x9], #8\nmov x10, #0x80\n'
                               'cp:\nldrb w11, [x2], #1\nstrb w11, [x9], #1\nsubs x10, x10, #1\nb.ne cp\n'}
     for k, (at, body) in enumerate(bodies.items()):
@@ -181,7 +184,8 @@ def main():
     u.mem_write(PD + 0x4000 + 8, struct.pack('<Q', 1))
     u.mem_write(PD + 0x4000 + build.H_POCKETS, struct.pack('<QQ', PD, 0x5000))
     u.mem_write(MAIN + build.SAVE_ROOT, struct.pack('<Q', SAVE_ROOT_VAL))
-    for a, v in ((PDP, PD), (ADD_RET, 1), (SET_RET, 1), (LOCK_RET, 1)): u.mem_write(a, struct.pack('<Q', v))
+    for a, v in ((PDP, PD), (ADD_RET, 1), (SET_RET, 1), (LOCK_RET, 1), (TICKW, 10**12), (FREQW, FREQ)):
+        u.mem_write(a, struct.pack('<Q', v))
     u.mem_write(STY_0, struct.pack('<Q', 1 << build.STYLE_FULLKEY))
     u.mem_write(STY_HH, struct.pack('<Q', 1 << build.STYLE_HANDHELD))
     u.mem_write(BTNS_JD, struct.pack('<Q', 0))
@@ -248,13 +252,16 @@ def main():
     print('hook tests pass')
 
 
+VERSION0 = build.VERSION
+
+
 def module_layout(mod):
     """Rebuild the module's layout in process (build.gen twice, as build.main does) to find its variables; the text must
     equal the built one, which also tells the wand-test build (and a --no-log build) apart."""
     for wand in (False, True):
         for log in (True, False):
             build.LOG, build.WAND = log, wand
-            build.VERSION = '0.6' + ('-wand-test' if wand else '')
+            build.VERSION = VERSION0 + ('-wand-test' if wand else '')
             build.M = M = Module(); M.layout(build.HOOKS); build.gen(); M.layout(build.HOOKS); M.build(build.gen())
             if M.text == mod[:len(M.text)]: return M, wand
     raise AssertionError('the module text does not match any build.gen() variant')
@@ -263,8 +270,8 @@ def module_layout(mod):
 def wait_frames(u, call, logs, count, kept, CAP, calls, env):
     """The cWait hook against a fake local player (index 0, as main's bss holds), a fake wear struct at SCR+0x5000,
     fake pockets (holder h = PD + HOLDER, region R = PD + 0x1000, a gate with lock / unlock / notify objects) and a
-    RequestAction stand-in that captures (id, 0x80 bytes of data) at CAP. Down held fires once around frame
-    HOLD_FRAMES (and skips that vanilla frame): the first wet suit in the pockets goes on (its slot emptied under the
+    RequestAction stand-in that captures (id, 0x80 bytes of data) at CAP. Each frame moves the fake system tick on by
+    1/FPS s; Down held fires once HOLD_MS after its first read (frame 31 at 30 fps, 61 at 60; it skips that vanilla frame): the first wet suit in the pockets goes on (its slot emptied under the
     gate), a worn one goes back (added under the gate), full pockets / no suit / not a wet suit / a refused change send
     nothing; the fallback holder; full key, handheld or JoyDual; a remote or paused player never fires. Counts the
     instructions of the idle path."""
@@ -273,7 +280,7 @@ def wait_frames(u, call, logs, count, kept, CAP, calls, env):
     u.mem_write(SCR + 0x4000 + build.REC_WEAR, struct.pack('<QQ', 0, SCR + 0x5000))
     SUIT = SCR + 0x5000 + build.WEAR_SUIT
     HDR = bytes(range(0xa0, 0xc0))
-    E, H = build.EMPTY, build.HOLD_FRAMES
+    E, H = build.EMPTY, build.HOLD_MS * 30 // 1000 + 1      # the fire frame at 30 fps (the hold starts at frame 1 or 2)
     WSI = 0x2_0000_332c                 # a wet suit Item with its variant word (pocket Items are kept whole)
     OTHER = 0x1_0000_2b00               # not a wet suit
     s = build.WAIT_UPDATE
@@ -304,6 +311,7 @@ def wait_frames(u, call, logs, count, kept, CAP, calls, env):
         regs = {i: 0x1111 * i for i in range(1, 30) if i not in (16, 17, 18)}
         regs[0] = P
         for i in SIMD_KEPT: u.reg_write(D(i), 0xd0d0_0000_0000 + i)
+        q(TICKW, env.rd(TICKW, 8) + FREQ // FPS[0])
         count[0], count[1] = 0, True
         call(MAIN + s, MAIN + s + 4, regs)
         count[1] = False
@@ -341,11 +349,11 @@ def wait_frames(u, call, logs, count, kept, CAP, calls, env):
         if not env.wand: return []
         return ([(6, 'PlayerChangeStickChant')] if env.var('wand_n') & 1 else []) + [(6, 'PlayerChangeStickChange')]
 
-    def hold(fk=build.BTN_DOWN, hh=0):
+    def hold(fk=build.BTN_DOWN, hh=0, h=None):
         btn(); run(2); btn(fk, hh)
-        return run(H + 5)
+        return run((h or H) + 5)
 
-    def fired_once(f): return len(f) == 1 and f[0][1] and H - 1 <= f[0][0] <= H + 1
+    def fired_once(f, h=None): return len(f) == 1 and f[0][1] and (h or H) - 1 <= f[0][0] <= (h or H) + 1
 
     def logged_only(f):
         """A hold that sent nothing: the vanilla frame ran; with the log, one frame logged."""
@@ -369,6 +377,10 @@ def wait_frames(u, call, logs, count, kept, CAP, calls, env):
     assert calls[1] == ('lock', LOCKO) and calls[2] == ('note', NOTEO, PD, 0x1000, build.POCKET_SIZE)
     assert calls[3] == ('set', R, 2, E, 0) and calls[4] == ('unlock', UNLO)
     assert r[0] == build.ACT_OUTFIT and r[1] == [(WSI, build.SUIT_SLOT)] and r[2] == WSI and r[3] == 6 and r[4] == HDR
+    # the hold is timed, not counted: at 60 fps it takes twice the frames; a little short of the time never fires
+    suit(E); FPS[0] = 60; H60 = build.HOLD_MS * 60 // 1000 + 1
+    f = hold(h=H60); print('60 fps: fired', f); assert fired_once(f, H60) and req()[1] == [(WSI, build.SUIT_SLOT)]
+    btn(); run(2); btn(build.BTN_DOWN); assert not run(H60 - 3); btn(); assert not run(2); FPS[0] = 30
     # take off (handheld): the worn Item back in a free slot, then the suit slot emptied
     suit(WSI)
     f = hold(fk=0, hh=build.BTN_DOWN); r = req()
@@ -634,44 +646,55 @@ def hook_tests(u, env, calls, logs, count):
     PAGE_A = NK
     NOOK = build.NOOK_ID
 
+    N = build.PG_SLOTS
+
     def page(fill, count=5):
-        u.mem_write(PAGE_A, b'\0' * (build.PG_ITEMS + 8 * 70))
-        for i in range(70): q(PAGE_A + build.PG_ITEMS + 8 * i, fill(i))
+        u.mem_write(PAGE_A, b'\0' * (build.PG_ITEMS + 8 * N))
+        for i in range(N): q(PAGE_A + build.PG_ITEMS + 8 * i, fill(i))
         q(PAGE_A + build.PG_COUNT, count, 4)
 
-    def items(): return [rd(PAGE_A + build.PG_ITEMS + 8 * i, 8) for i in range(70)]
+    def items(): return [rd(PAGE_A + build.PG_ITEMS + 8 * i, 8) for i in range(N)]
     cnt = lambda: rd(PAGE_A + build.PG_COUNT, 4)
     E = build.EMPTY
-    front = lambda i: (0x100 + i) if i < 3 else E
-    page(front)
+    UP = (0x16db, 0x3963, 0x2405)                                           # upgrades first, as the game lists them
+    TAIL = 0x9a00_0000_0000_0000                                            # the upper bytes of an Item are kept
+    game = lambda i: (UP + (0x100, 0x101, 0x102, NOOK | TAIL, 0x103))[i] if i < 8 else E   # ours sorted by kind
+    page(game, 8)
     setvar('nook', NOOK); setvar('listed', 0); env.flag(0)
-    before = items()
     fell, _, n = hcall('List', x0=PAGE_A)
-    after = items()
-    assert fell and after[3] == NOOK and after[:3] == before[:3] and after[4:] == before[4:], after[:6]
-    assert cnt() == 6 and said(TAG + 'nook stop: listed'), logs
-    hcall('List', x0=PAGE_A)                                                # a second call: no second copy, no second log
-    assert items() == after and cnt() == 6 and not logs, (items()[:6], logs)
-    page(front); hcall('List', x0=PAGE_A)                                   # a fresh copy of the page: listed again, not logged
-    assert items()[3] == NOOK and cnt() == 6 and not logs
-    page(lambda i: NOOK if i == 40 else E); hcall('List', x0=PAGE_A)        # already on the page, anywhere in the 64
-    assert items()[0] == E and cnt() == 5
-    page(lambda i: (0x100 + i) if i < 64 else E); hcall('List', x0=PAGE_A) # full: beyond slot 63 is not used
-    assert items()[64:] == [E] * 6 and NOOK not in items() and cnt() == 5
-    page(lambda i: (0x100 + i) if i < 63 else E); hcall('List', x0=PAGE_A) # the last one, slot 63
-    assert items()[63] == NOOK and cnt() == 6
-    page(front); env.flag(1)                                                # bought: nothing added
+    want = list(UP) + [NOOK | TAIL, 0x100, 0x101, 0x102, 0x103] + [E] * (N - 8)
+    assert fell and items() == want and cnt() == 8, [hex(x) for x in items()[:9]]
+    assert said(TAG + 'nook stop: listed at 00000003'), logs
+    hcall('List', x0=PAGE_A)                                                # a second call: same place, no second log
+    assert items() == want and cnt() == 8 and not logs, ([hex(x) for x in items()[:9]], logs)
+    page(lambda i: (UP + (0x100,))[i] if i < 4 else E, 4)                   # not listed by the game: put in, counted
+    hcall('List', x0=PAGE_A)
+    assert items()[:6] == list(UP) + [NOOK, 0x100, E] and cnt() == 5 and not logs
+    page(lambda i: UP[i] if i < 3 else E, 3); hcall('List', x0=PAGE_A)      # only upgrades: after them
+    assert items()[:5] == list(UP) + [NOOK, E] and cnt() == 4 and not logs                  # same slot: no new log
+    page(lambda i: NOOK if i == 0 else (0x100 if i == 1 else E), 2)         # no upgrades: first
+    hcall('List', x0=PAGE_A)
+    assert items()[:3] == [NOOK, 0x100, E] and cnt() == 2 and said(TAG + 'nook stop: listed at 00000000'), logs
+    page(lambda i: 0x100 + i, 64); hcall('List', x0=PAGE_A)                 # no empty Item: left out, untouched
+    assert items() == [0x100 + i for i in range(N)] and cnt() == 64 and not logs
+    page(lambda i: NOOK if i == N - 1 else 0x100 + i, 64); hcall('List', x0=PAGE_A)  # ours last of a full page
+    assert items() == [NOOK] + [0x100 + i for i in range(N - 1)] and cnt() == 64, [hex(x) for x in items()[:3]]
+    page(game, 8); env.flag(1)                                              # bought: taken out, logged once
     fell, _, n_flag = hcall('List', x0=PAGE_A)
-    assert fell and items()[3] == E and cnt() == 5 and not logs
-    env.flag(0); setvar('nook', 0)
+    assert fell and items() == list(UP) + [0x100, 0x101, 0x102, 0x103] + [E] * (N - 7) and cnt() == 7
+    assert said(TAG + 'nook stop: bought, left out of the list'), logs
+    page(lambda i: UP[i] if i < 3 else E, 3); hcall('List', x0=PAGE_A)      # bought, not on the page: untouched
+    assert items()[:4] == list(UP) + [E] and cnt() == 3 and not logs
+    env.flag(0); setvar('nook', 0); page(game, 8)
     fell, _, n_idle = hcall('List', x0=PAGE_A)
-    assert fell and items()[3] == E and cnt() == 5 and not logs
+    assert fell and items()[6] == NOOK | TAIL and cnt() == 8 and not logs
     idle['list'] = n_idle
-    u.mem_write(PD + build.REC_FLAGS, bytes(16)); setvar('nook', NOOK)      # no flag store: nothing added
+    u.mem_write(PD + build.REC_FLAGS, bytes(16)); setvar('nook', NOOK)      # no flag store: left out
     fell, _, _ = hcall('List', x0=PAGE_A)
-    assert fell and items()[3] == E and not logs
+    assert fell and NOOK not in [x & 0xffff for x in items()] and cnt() == 7 and not logs
     u.mem_write(PD + build.REC_FLAGS, struct.pack('<QQ', env.FL, 0))
-    print(f'list: added once, no second copy, flag set / nook 0 / no store: nothing; {n_idle} idle, {n_flag} flag set')
+    print(f'list: moved to the end of the upgrades (kept its bytes), put in when absent, full page untouched, bought / '
+          f'no store: taken out; {n_idle} idle, {n_flag} flag set')
 
     # ---- h_name ----------------------------------------------------------------------------------------------------
     OBJ, VT, BUF, ITEM = NK + 0x31000, NK + 0x31100, NK + 0x32000, NK + 0x38000

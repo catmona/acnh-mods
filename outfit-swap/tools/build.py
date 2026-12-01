@@ -23,7 +23,7 @@ from modkit import Hook, Module, hook_words, ips32, check_main, mov_imm, addr, z
 
 SET = 'outfit-swap'
 TAG = '[outfit-swap] '
-VERSION = '0.6'
+VERSION = '0.7'
 WAND = False                      # --wand: the wand-effect test build (route b), never released
 PROFILE = 'release'
 
@@ -118,13 +118,14 @@ STR_CHANT, STR_CHANGE, STR_ANIMTYPE = 0x3f8d6f2, 0x3fcaff7, 0x3f92b55   # main's
 ANIM_PARAM = (0x1138, 0x78, 0x48) # the int param object [[[anim+0x1138]+0x78]+0x48], vt[0x28](obj, &name, int)
 PL_ANIM = 0x60
 
-HOLD_FRAMES = 40                  # D-pad Down held this many cWait frames fires once
+HOLD_MS = 1000                    # D-pad Down held this long fires once (timed by the system tick, any frame rate)
+PLT_TICK = 0x3f030c0              # nn::os::GetSystemTick() -> x0
+PLT_TICK_FREQ = 0x3f04bf0         # nn::os::GetSystemTickFrequency() -> x0 (ticks per second)
 BTN_DOWN = 0x8000                 # NpadButton Down (bit 15)
 DOWN_BIT = BTN_DOWN.bit_length() - 1
 # each npad (0, then 0x20) is read every other frame, and only a fresh read showing Down counts (an npad's kept value
-# may be from before the player left the idle state), so a hold counts once per 2 frames: 20 counts = 40 frames
-HOLD_COUNT = HOLD_FRAMES // 2
-
+# may be from before the player left the idle state): the first such read starts the hold (its tick kept), a later one
+# at least HOLD_MS after it fires; the hold is then spent until Down is released
 # hook i uses main bss slot SLOTS + 8*i (0x5a05c00-0x5a05c28; outfit swap owns 0x5a05c00-0x5a05cff). Sites and gaps
 # were checked clear of Peanuts' rewritten words, QoL's sites and bindings, Jubbsticks, the memory fix and movable
 # rocks (outfit-swap-11 note; compat-both-mods.md)
@@ -140,7 +141,8 @@ ST_TICK, ST_BTN, ST_DN, ST_SIZE = 0x0, 0x8, 0x18, 0x20
 #   tick  idle frames seen; bit 0 picks the npad style read this frame
 #   btn   the last buttons of each npad: [0] npad 0 (JoyDual or full key), [1] npad 0x20 (handheld); 0 when the
 #         npad has no style the mod reads
-#   dn    fresh reads with Down held; 0 once neither style shows Down
+#   dn    the tick of the hold's first fresh Down read (0 is kept as 1); -1 once the hold fired; 0 once neither
+#         style shows Down
 
 # the handler's frame (0x130 bytes)
 F_X23 = 0x30                      # 0x00 fp/lr, 0x10 x19/x20, 0x20 x21/x22, 0x30 x23/x24, 0x40 x25/x26
@@ -454,68 +456,167 @@ ret
 '''
 
 
+# The Nook Stop upgrade ids: every ItemParam row of 3.0.3 whose shop route is MileExchange* or SonkatsuRewardShop
+# (bcsv dump, outfit-swap-13). The game sorts our retyped row by its kind into the Nook Inc. block; h_list moves it
+# to the end of the block of these ids at the top of the list.
+UPGRADE_IDS = (
+    0x90, 0x299, 0x3c3, 0x3c7, 0x457, 0x5e5, 0x90f, 0xac2, 0xe21, 0xec0, 0x1064, 0x10d5, 0x16db, 0x1c4f, 0x1f5f,
+    0x2238, 0x2245, 0x2246, 0x2247, 0x2248, 0x2249, 0x224a, 0x224b, 0x224c, 0x224d, 0x2359, 0x235a, 0x235b, 0x235c,
+    0x2405, 0x2590, 0x262b, 0x2b84, 0x2ea5, 0x2ea7, 0x2f99, 0x3034, 0x304e, 0x306c, 0x318b, 0x318c, 0x318d, 0x318e,
+    0x3191, 0x3192, 0x3193, 0x3195, 0x3203, 0x338b, 0x339e, 0x33c8, 0x33c9, 0x3400, 0x3401, 0x34a0, 0x352a, 0x356c,
+    0x356e, 0x35c5, 0x35c6, 0x371a, 0x371c, 0x374e, 0x3768, 0x38c0, 0x38ec, 0x38ef, 0x3963, 0x3964, 0x3965, 0x3966,
+    0x3967, 0x397a, 0x39cc, 0x39ec, 0x39ed, 0x39ef, 0x3a42)
+PG_SLOTS = 128                    # the page's Item array (the filter walks all 0x80)
+
+
 def list_handler():
-    """h_list(regs) at the Nook Stop list filter: while `nook` is set and the local player's flag slot is clear, put
-    {nook} in the first empty one of the page's first 64 Items and count it, unless it is there already (the filter
-    runs on every tab change; the page's 128-Item copy is redone before each). The filter then keeps it by route,
-    like the Tool Ring book. First check: `nook` is 0 -> out (3 instructions)."""
+    """h_list(regs) at the Nook Stop list filter (it runs on every tab change; the page's 128-Item copy is redone
+    before each). The game lists our retyped row itself (the Load hook runs before the per-row route arrays are
+    built), sorted by kind among the Nook Inc. goods. While `nook` is set: take {nook} out of the page if it is there
+    (later Items move down one); if the local player's flag slot is set (bought) or missing, leave it out; else put
+    it back at the first Item that is empty or not an upgrade (UPGRADE_IDS), moving that Item and the rest up to the
+    next empty one along by one (no empty one: left out). Then recount the first 64 into PG_COUNT. Logs each change
+    of state once: 'listed at <slot>' / 'bought, left out of the list'. First check: `nook` is 0 -> out (3 instrs)."""
+    tab = ', '.join(f'{i:#x}' for i in UPGRADE_IDS)
     return f'''
 h_list:
 {addr_ld('x9', M.a('nook'))}
 cbz x9, li_zero
-stp x29, x30, [sp, #-0x40]!
+stp x29, x30, [sp, #-0x50]!
 mov x29, sp
 stp x19, x20, [sp, #0x10]
 stp x21, x22, [sp, #0x20]
+stp x23, x24, [sp, #0x30]
 ldr x19, [x0]
-mov x20, x9
+{mov_imm('x23', PG_ITEMS)}
+add x23, x19, x23
+mov x22, x9
+and w20, w9, #0xffff
+mov x24, #0
+mov x11, #0
+li_find:
+add x16, x23, x11, lsl #3
+ldrh w9, [x16]
+cmp w9, w20
+b.eq li_found
+add x11, x11, #1
+cmp x11, #{PG_SLOTS}
+b.lo li_find
+b li_flag
+li_found:
+ldr x22, [x23, x11, lsl #3]
+mov x24, #1
+li_down:
+add x12, x11, #1
+cmp x12, #{PG_SLOTS}
+b.hs li_last
+ldr x9, [x23, x12, lsl #3]
+str x9, [x23, x11, lsl #3]
+mov x11, x12
+b li_down
+li_last:
+mov x9, #{EMPTY:#x}
+str x9, [x23, x11, lsl #3]
+li_flag:
 {addr_ld('x21', M.a('main_base'))}
 {mov_imm('x9', LOCAL_PLAYER)}
 ldrb w9, [x21, x9]
-strb w9, [sp, #0x30]
+strb w9, [sp, #0x40]
 mov x0, x21
-add x1, sp, #0x30
+add x1, sp, #0x40
 bl flag_ptr
-cbz x0, li_out
+cbz x0, li_count
 ldrh w9, [x0]
-cbnz w9, li_out
-{mov_imm('x10', PG_ITEMS)}
-add x10, x19, x10
-mov x11, #0
-mov x12, #-1
+cbnz w9, li_bought
 mov w13, #{EMPTY:#x}
-li_scan:
-add x14, x10, x11, lsl #3
-ldrh w9, [x14]
-cmp w9, w20
-b.eq li_out
+adr x12, li_upg
+mov x11, #0
+li_t:
+add x16, x23, x11, lsl #3
+ldrh w9, [x16]
 cmp w9, w13
-ccmp x12, #0, #0, eq
-csel x12, x11, x12, lt
+b.eq li_e
+mov x14, #0
+li_m:
+ldrh w15, [x12, x14, lsl #1]
+cmp w15, w9
+b.eq li_next
+add x14, x14, #1
+cmp x14, #{len(UPGRADE_IDS)}
+b.lo li_m
+b li_e
+li_next:
 add x11, x11, #1
-cmp x11, #{LIST_MAX}
-b.lo li_scan
-tbnz x12, #63, li_out
-str x20, [x10, x12, lsl #3]
-{mov_imm('x10', PG_COUNT)}
-add x10, x19, x10
-ldr w9, [x10]
-add w9, w9, #1
-str w9, [x10]
+cmp x11, #{PG_SLOTS}
+b.lo li_t
+b li_count
+li_e:
+mov x12, x11
+li_e2:
+add x16, x23, x12, lsl #3
+ldrh w9, [x16]
+cmp w9, w13
+b.eq li_up
+add x12, x12, #1
+cmp x12, #{PG_SLOTS}
+b.lo li_e2
+b li_count
+li_up:
+cmp x12, x11
+b.ls li_put
+sub x14, x12, #1
+ldr x9, [x23, x14, lsl #3]
+str x9, [x23, x12, lsl #3]
+mov x12, x14
+b li_up
+li_put:
+str x22, [x23, x11, lsl #3]
+mov x24, #1
+add x21, x11, #0x100
+b li_log
+li_bought:
+mov x21, #1
+li_log:
 {addr('x9', M.a('listed'))}
 ldr x10, [x9]
-cbnz x10, li_out
-mov x10, #1
-str x10, [x9]
-{addr('x0', M.s(TAG + 'nook stop: listed'))}
+cmp x10, x21
+b.eq li_count
+str x21, [x9]
+cmp x21, #1
+b.eq li_logb
+{addr('x0', M.s(TAG + 'nook stop: listed at '))}
+sub x1, x21, #0x100
+bl dbg_hex
+b li_count
+li_logb:
+{addr('x0', M.s(TAG + 'nook stop: bought, left out of the list'))}
 bl dbg
+li_count:
+cbz x24, li_out
+mov w13, #{EMPTY:#x}
+mov x11, #0
+mov w10, #0
+li_c:
+add x16, x23, x11, lsl #3
+ldrh w9, [x16]
+cmp w9, w13
+cinc w10, w10, ne
+add x11, x11, #1
+cmp x11, #{LIST_MAX}
+b.lo li_c
+{mov_imm('x9', PG_COUNT)}
+str w10, [x19, x9]
 li_out:
+ldp x23, x24, [sp, #0x30]
 ldp x21, x22, [sp, #0x20]
 ldp x19, x20, [sp, #0x10]
-ldp x29, x30, [sp], #0x40
+ldp x29, x30, [sp], #0x50
 li_zero:
 mov w0, #0
 ret
+li_upg:
+.short {tab}
+.balign 4
 '''
 
 
@@ -900,7 +1001,7 @@ def wait_handler():
     of the style that is set, as the game's own poller does; the Down counter, then out. A paused frame (the
     vanilla early return) clears the Down counter, so a hold kept down through a menu starts over.
 
-    Down held HOLD_FRAMES frames: the pockets' holder h from the player data (as 0x2573a50 finds it), then
+    Down held HOLD_MS (GetSystemTick at each fresh Down read, the frequency only once a hold is running): the pockets' holder h from the player data (as 0x2573a50 finds it), then
     - suit slot empty: the first wet suit in the pockets (pocket 1, then 2); under the gate POCKET_SET empties its
       slot; then OutfitChange {that Item, slot 4} (log `on`). None: `no wet suit in the pockets`
     - a wet suit worn: under the gate POCKET_ADD puts it in the first free slot; then OutfitChange {empty, slot 4};
@@ -971,10 +1072,28 @@ tbnz x11, #{DOWN_BIT}, wt_done
 str xzr, [x21, #{ST_DN:#x}]
 b wt_done
 wt_count:
-add x10, x10, #1
-str x10, [x21, #{ST_DN:#x}]
-cmp x10, #{HOLD_COUNT}
-b.ne wt_done
+cmn x10, #1
+b.eq wt_done
+{main_fn('x9', PLT_TICK)}
+blr x9
+ldr x10, [x21, #{ST_DN:#x}]
+cbnz x10, wt_since
+cmp x0, #0
+csinc x0, x0, xzr, ne
+str x0, [x21, #{ST_DN:#x}]
+b wt_done
+wt_since:
+sub x25, x0, x10
+{main_fn('x9', PLT_TICK_FREQ)}
+blr x9
+mov x9, #{HOLD_MS}
+mul x0, x0, x9
+mov x9, #1000
+udiv x0, x0, x9
+cmp x25, x0
+b.lo wt_done
+mov x9, #-1
+str x9, [x21, #{ST_DN:#x}]
 
 wt_fire:
 {addr_ld('x9', M.a('nook'))}
