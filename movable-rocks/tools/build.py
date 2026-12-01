@@ -1,10 +1,12 @@
 """Builds movable-rocks: src/*.c, src/crt0.s -> ELF -> exefs subsdk8 (NSO), and the install zip.
 
 Needs zig (py -m pip install --user ziglang) and pyelftools. Run from anywhere:
-    py tools/build.py            -> out/subsdk8, out/<BUILD_ID>.ips, out/movable-rocks.zip
+    py tools/build.py            -> out/subsdk8, out/<BUILD_ID>.ips, out/movable-rocks.zip, out/movable-rocks-emulators.zip
     py tools/build.py --main work/main-asm/main.bin   also checks the IPS sites against a vanilla main 3.0.3 image
-The zip is laid out as Atmosphere (atmosphere/contents/01006F8002326000/{exefs,romfs} and
-atmosphere/exefs_patches/movable-rocks/<BUILD_ID>.ips); Peanuts' mod importer reads that layout too. Nothing it writes
+movable-rocks.zip is laid out as Atmosphere (atmosphere/contents/01006F8002326000/{exefs,romfs} and
+atmosphere/exefs_patches/movable-rocks/<BUILD_ID>.ips); Peanuts' mod importer reads that layout too.
+movable-rocks-emulators.zip holds one mod folder, movable-rocks/{exefs/subsdk8, exefs/<BUILD_ID>.ips, romfs}, for an
+emulator's mods directory of the game (Ryujinx, the yuzu family). Nothing it writes
 holds game code or game bytes: the IPS words are our own branches, built here from addresses.
 
 The IPS (main 3.0.3): the shovel's tile check 0x21f7c24 tests the fruit-power bit on a rock at 0x21f7e14
@@ -234,15 +236,21 @@ def main():
     open(os.path.join(OUT, 'subsdk8'), 'wb').write(nso)
     ini = open(os.path.join(ROOT, 'movable-rocks.ini'), 'rb').read()
     base = f'atmosphere/contents/{TITLE}'
-    zp = os.path.join(OUT, 'movable-rocks.zip')
-    with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
-        for name, data in ((f'{base}/exefs/subsdk8', nso), (f'{base}/romfs/movable-rocks.ini', ini),
-                           (f'atmosphere/exefs_patches/movable-rocks/{BUILD_ID}.ips', ips)):
-            zi = zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0))   # fixed time: the same sources give the same zip
-            zi.compress_type = zipfile.ZIP_DEFLATED
-            zi.external_attr = 0o644 << 16
-            z.writestr(zi, data)
-    print(f'wrote {zp} ({len(nso)} byte subsdk8, {len(ips)} byte IPS, {len(words)} words)')
+    layouts = {   # Atmosphere and Peanuts; emulators (one mod folder for the game's mods directory)
+        'movable-rocks.zip': ((f'{base}/exefs/subsdk8', nso), (f'{base}/romfs/movable-rocks.ini', ini),
+                              (f'atmosphere/exefs_patches/movable-rocks/{BUILD_ID}.ips', ips)),
+        'movable-rocks-emulators.zip': (('movable-rocks/exefs/subsdk8', nso), (f'movable-rocks/exefs/{BUILD_ID}.ips', ips),
+                                        ('movable-rocks/romfs/movable-rocks.ini', ini)),
+    }
+    for zname, files in layouts.items():
+        zp = os.path.join(OUT, zname)
+        with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
+            for name, data in files:
+                zi = zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0))   # fixed time: the same sources give the same zip
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zi.external_attr = 0o644 << 16
+                z.writestr(zi, data)
+        print(f'wrote {zp} ({len(nso)} byte subsdk8, {len(ips)} byte IPS, {len(words)} words)')
 
 
 if __name__ == '__main__':

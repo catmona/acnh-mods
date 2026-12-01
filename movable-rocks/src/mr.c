@@ -4,13 +4,14 @@
 //   - Dig-up: the IPS turns one branch of the shovel's tile check (main+0x21f7e14, the fruit-powered rock test) into a
 //     jump to a trampoline in main's padding. With the gate byte (main bss slack) set it takes the tree's powered dig-up
 //     branch, else the vanilla powered break. The game then runs its own dig, hold-up and put-away and spends the fruit;
-//     each rock row's DigItem is its GardenEditStone item, so that is what the dig gives (the game would refuse it, as its
-//     kind isn't pocketable: the IPS also makes the shared pocketable check answer yes for those five item ids
-//     only). Without fruit a shovel hits
-//     the rock as vanilla. The module sets the gate each frame: own island (fields+0x200 == 0) and one player present.
-//   - Plant: while planting is on, each rock row's BuryItem is its GardenEditStone item, so the pocket's Plant finds
-//     the rock (their kind already allows burying). Off (max_rocks rocks, not the own island, or more than one player):
-//     the rows get their own BuryItem back, so no rock can come out of the item.
+//     every rock row's DigItem is the rock item GardenEditStone (14136, "rock"), so that is what the dig gives (the game
+//     would refuse it, as its kind isn't pocketable: the IPS also makes the shared pocketable check answer yes for the
+//     five GardenEditStone ids only). Without fruit a shovel hits the rock as vanilla. The module sets the gate each
+//     frame: own island (fields+0x200 == 0) and one player present.
+//   - Plant: while planting is on, one rock row's BuryItem is the rock item, so the pocket's Plant finds that rock
+//     shape (the kind already allows burying); the row moves on after each plant. Off (max_rocks rocks, not the own
+//     island, or more than one player): the rows get their own BuryItem back, so no rock can come out of the item.
+//     The ids B-E (1142-1147, placeholder names) are never given; test builds gave them, and the day change removes them.
 //   - Day change (5 AM, like the island's own rock refill): every GardenEditStone item is removed from every player's
 //     pockets and home storage (vanilla never gives one). The day is checked while the game runs: a rock item kept
 //     while the game was closed over 5 AM stays until the next day change the module sees.
@@ -49,6 +50,12 @@ typedef signed char s8;
 #define FG_DIG            28          // FgMainParam u16 DigItem: what a dig-up gives (only reader 0x113c9b0 <- 0x114c54c)
 #define FG_ID             44          // FgMainParam u16: the row's field item id
 #define IP_ID             280         // ItemParam u16: the row's item id
+#define IP_MENUICON       132         // ItemParam u32 (0x348d7b06): crc32 of the pocket icon's name (ItemMenuIcon.bcsv);
+                                      // unknown names fall back to index 0, "Leaf" (the rock rows hold crc32("Leaf"))
+#define GOT_MENUICON      0x4ac00f0   // &cache: u32 count, u64 data at +8: one u16 icon index per ItemParam row index,
+                                      // built at load (0x1968da0) from IP_MENUICON; read by 0x19f43a0 (0x19f4844-0x19f486c)
+#define MENUICON_N        0x26a       // icon indexes at or past this read as 0 (0x19f4870)
+#define STONE_ITEM        2502        // DIYStone, "stone": its icon (OreStone) is the one the rock item shows
 // The island's field items (the game's tile read 0x195033c -> 0x11e4f58): fields = [[main+GOT_FIELDS]], main field
 // map at fields+0x1f8, item layer 0 at map+0xd0; the layer's object at +0x28: vt[0] = tile store, vt[2] = ready.
 // Store: vt[3] width, vt[4] height, vt[5](x, y) byte offset into the items at [store+8], 8 bytes each, u16 id first.
@@ -243,7 +250,43 @@ static int setup_tables(void) {
         if (row_len(it) != IP_ROW_LEN) FAIL(8, ((u64)i << 32) | row_len(it));
         if (*(u16 *)(it + IP_ID) != ROCK_ITEM[i]) FAIL(9, ((u64)i << 32) | *(u16 *)(it + IP_ID));
     }
+    u8 *st = row_of(ip, STONE_ITEM);
+    if (!st || row_len(st) != IP_ROW_LEN || *(u16 *)(st + IP_ID) != STONE_ITEM) FAIL(10, STONE_ITEM);
     g_fg = fg; g_ip = ip;
+    return 1;
+}
+// A row's index in its table as the game's per-row caches count it (0x19f47f8-0x19f4858): header, field list, rows.
+static s64 row_index(u8 *row) {
+    u8 *h = hdr_of(row);
+    if (!h) return -1;
+    u32 n = *(u32 *)h, len = *(u32 *)(h + 4);
+    u8 *first = h + 8ull * *(u16 *)(h + 8) + (h[0xa] ? 0x1c : 0xc);
+    if (!len || row < first) return -1;
+    u64 i = (u64)(row - first) / len;
+    return i < n ? (s64)i : -1;
+}
+// The pocket icon: the rock items show the stone's picture instead of the Leaf placeholder. The row's name hash is
+// written for any later cache build, and the cache itself (if already built) gets the stone's index. Returns 1 once
+// the cache holds it, 0 to try again later (cache not built yet).
+static int g_icon_done;
+static int icon_patch(void) {
+    u8 *st = row_of(g_ip, STONE_ITEM);
+    u32 h = *(u32 *)(st + IP_MENUICON);
+    for (int i = 0; i < NROCK; i++) *(u32 *)(row_of(g_ip, ROCK_ITEM[i]) + IP_MENUICON) = h;
+    u64 c = rd64(g_main + GOT_MENUICON), data = rd64(c + 8);
+    u32 n = rd32(c);
+    s64 si = row_index(st);
+    if (!data || si < 0 || si >= n) return 0;
+    u16 icon = *(volatile u16 *)(data + 2 * si);
+    if (!icon || icon >= MENUICON_N) { log2("menu icon cache not as expected: stone ", icon, "", 0); return 1; }
+    int done = 0;
+    for (int i = 0; i < NROCK; i++) {
+        s64 ri = row_index(row_of(g_ip, ROCK_ITEM[i]));
+        if (ri < 0 || ri >= n) continue;
+        volatile u16 *e = (volatile u16 *)(data + 2 * ri);
+        if (*e == 0 || *e == icon) { *e = icon; done++; }   // only the Leaf fallback (or ours) is replaced
+    }
+    log2("menu icon: stone's index ", icon, " rock rows ", (u64)done);
     return 1;
 }
 // B5: the tables can be rebuilt (a reload frees the old ones). Same objects, same arrays, same rows, or stop.
@@ -252,13 +295,20 @@ static int tables_same(void) {
     for (int i = 0; i < NROCK; i++) if (row_of(g_fg, ROCK_FG[i]) != g_fgrow[i]) return 0;
     return 1;
 }
+// Every rock row digs up to the one rock item, GardenEditStone 14136 (named "rock" in every language; the B-E ids
+// have untranslated placeholder names).
+#define ROCK_DUG 14136
 static void patch_rows(void) {
-    for (int i = 0; i < NROCK; i++) *(u16 *)(g_fgrow[i] + FG_DIG) = ROCK_ITEM[i];
-    log2("rock rows patched (DigItem); own BuryItem ", g_bury_own[0], "", 0);
+    for (int i = 0; i < NROCK; i++) *(u16 *)(g_fgrow[i] + FG_DIG) = ROCK_DUG;
+    log2("rock rows patched: DigItem ", ROCK_DUG, " own BuryItem ", g_bury_own[0]);
+    g_icon_done = icon_patch();
 }
-// The game reads BuryItem from the row on every plant lookup, so this takes effect at once.
-static void set_plantable(int on) {
-    for (int i = 0; i < NROCK; i++) *(u16 *)(g_fgrow[i] + FG_BURY) = on ? ROCK_ITEM[i] : g_bury_own[i];
+// Planting on: row `row` alone names the rock item as its BuryItem, so a plant gives that row's shape (the converter
+// takes the only matching row). pass_end moves it on after each plant, so planted rocks vary in shape like the
+// island's own refill. Off (row -1): every row gets its own BuryItem back. The game reads BuryItem from the row on
+// every plant lookup, so this takes effect at once.
+static void set_plant_row(int row) {
+    for (int i = 0; i < NROCK; i++) *(u16 *)(g_fgrow[i] + FG_BURY) = i == row ? ROCK_DUG : g_bury_own[i];
 }
 static int is_rock_item(u16 id) { for (int i = 0; i < NROCK; i++) if (ROCK_ITEM[i] == id) return 1; return 0; }
 
@@ -492,6 +542,12 @@ static void gate_update(void) {
 
 // ======== the per-frame hook ========
 typedef u64 (*npad_fn)(void *, s64, const void *);
+// Imported from the sdk module, as main imports them (main's GOT slots below).
+EXPORT int _ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyDualStateEiRKj(void *, int, const u32 *);
+EXPORT int _ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj(void *, int, const u32 *);
+EXPORT int _ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyLeftStateEiRKj(void *, int, const u32 *);
+EXPORT int _ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj(void *, int, const u32 *);
+EXPORT int _ZN2nn3hid13GetNpadStatesEPNS0_17NpadHandheldStateEiRKj(void *, int, const u32 *);
 
 static int g_state;           // 0 waiting for the tables, 1 running, -1 off
 static u32 g_busy, g_fails, g_scans, g_setup_wait;
@@ -517,6 +573,7 @@ static void count_pocket_rocks(void) {
 // After each whole pass (n rocks, or -1 with no island): the cap, the day change.
 static void pass_end(int n) {
     g_scans++;
+    if (!g_icon_done) g_icon_done = icon_patch();
     int loaded = n >= 0 && !g_prev_ok;
     g_prev_ok = n >= 0;
     // B4: the cap is checked after every pass, so a plant at the cap - 1 turns planting off within half a second.
@@ -527,8 +584,15 @@ static void pass_end(int n) {
     int cap = cfg_max_rocks ? cfg_max_rocks : (seen_max > VANILLA_ROCKS ? seen_max : VANILLA_ROCKS);
     // n is -1 while the island's tiles can't be read: on the own island the last answer stands, so a full island
     // doesn't offer Plant for that moment.
-    int on = own && players_present() == 1 && (n < 0 ? g_plantable == 1 : n < cap);
-    if (on != g_plantable) { set_plantable(on); g_plantable = on; log2("plantable ", (u64)on, " cap ", (u64)cap); }
+    int on = own && players_present() == 1 && (n < 0 ? g_plantable >= 0 : n < cap);
+    // The planting row follows the rock count and the day: each plant (or refill) moves it to the next shape.
+    int row = !on ? -1 : n < 0 ? g_plantable : (int)(((u32)n + (u32)(g_day > 0 ? g_day : 0)) % NROCK);
+    if (row != g_plantable) {
+        set_plant_row(row);
+        if ((row < 0) != (g_plantable < 0)) log2("plantable ", (u64)(row >= 0), " cap ", (u64)cap);
+        DLOG("plant row ", (u64)(s64)row, "", 0);
+        g_plantable = row;
+    }
     if (n != g_rocks) { g_rocks = n; DLOG("rocks ", (u64)(s64)n, 0, 0); }
     if (n < 0 || !main_thread_ok()) return;
     if (cfg_debug) count_pocket_rocks();
@@ -639,14 +703,28 @@ __attribute__((visibility("hidden"))) void mr_init(void) {
     g_init_thread = _ZN2nn2os16GetCurrentThreadEv();
     g_tick_step = (u64)nnosGetSystemTickFrequency() * TICK_MS / 1000;
     npad_fn hooks[NPAD_N] = { npad_hook0, npad_hook1, npad_hook2, npad_hook3, npad_hook4 };
-    int wrapped = 0;
+    // The real functions, through our own imports (data relocations: always bound at load). The console's loader
+    // (rtld, on a Switch and on emulators that run it: Ryujinx, the yuzu family) binds main's calls lazily: until the
+    // first call a slot holds main's PLT0, the resolver entry, which then writes the function into the slot and would
+    // drop the wrapper. Peanuts binds every slot at load. A slot that points into main's code is that stub: wrap it
+    // with the import instead. Anything else (the function, or another mod's wrapper) is chained as it is.
+    static const npad_fn real[NPAD_N] = {
+        (npad_fn)_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyDualStateEiRKj,
+        (npad_fn)_ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj,
+        (npad_fn)_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyLeftStateEiRKj,
+        (npad_fn)_ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj,
+        (npad_fn)_ZN2nn3hid13GetNpadStatesEPNS0_17NpadHandheldStateEiRKj };
+    int wrapped = 0, lazy = 0;
     for (int i = 0; i < NPAD_N; i++) {
         u64 *slot = (u64 *)(base + GOT_NPAD0 + 8ull * i);
-        if (!*slot) continue;              // empty slot: that style is never called through it
-        g_npad_orig_n[i] = (npad_fn)*slot;
+        u64 v = *slot;
+        if (!v || (v >= base && v < base + MAIN_TEXT_END)) { v = (u64)real[i]; lazy++; }
+        if (!v) continue;
+        g_npad_orig_n[i] = (npad_fn)v;
         *slot = (u64)hooks[i];
         wrapped++;
     }
     if (!wrapped) { dbg("[movable-rocks] npad slots empty: off"); return; }
     log2("main ", base, " npad slots wrapped ", (u64)wrapped);
+    log2("npad slots unbound ", (u64)lazy, " of ", (u64)NPAD_N);
 }
