@@ -37,7 +37,7 @@ Build it (below) or download it from the [latest release](https://github.com/cat
 are two zips with the same files: `movable-rocks.zip` (Atmosphere layout) and `movable-rocks-emulators.zip` (one mod
 folder).
 
-- **Peanuts Native (Android):** add `movable-rocks.zip` as a mod for ACNH (Mods & Cheats > Add > Zip file). Peanuts
+- **Peanuts Native (Android):** add `movable-rocks.zip` as a mod for ACNH (long-press ACNH, Mods & Cheats > Add > A file). Peanuts
   rebuilds the game's code once, because the mod has a patch file.
 - **Switch (Atmosphere):** unzip `movable-rocks.zip` to the root of your SD card. It puts `subsdk8` in
   `atmosphere/contents/01006F8002326000/exefs/`, `movable-rocks.ini` in `.../romfs/`, and the patch in
