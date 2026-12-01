@@ -9,13 +9,26 @@ for the same miles as the Tool Ring book. It is listed with the upgrades near th
 does and how to use it, and once bought it leaves the list. Until you buy it, holding Down only logs that it is
 locked.
 
+> [!NOTE]
+> **How this was made:** Claude (Anthropic's AI, through Claude Code) wrote the mod, the build tools and the docs. I
+> decided what to build and tested every build on my AYN Thor, but I haven't reviewed the code line by line, so assume
+> any part of it may be AI-written.
+
 ## Install
 
-Download `outfit-swap-release.zip` from the [latest release](https://github.com/catmona/acnh-mods/releases/latest).
+Get the zip for your platform from the [latest release](https://github.com/catmona/acnh-mods/releases/latest). Both
+zips hold the same two files: `subsdk7` (the code) and `ff1d1c05670db6021c85b624a710b963.ips` (the patch that calls it).
 
-- **Peanuts Native (Android):** add the zip as a mod for ACNH. The mod order does not matter.
-- **Switch (Atmosphere):** unzip it to the root of your SD card. It puts `subsdk7` in
-  `atmosphere/contents/01006F8002326000/exefs/` and one patch in `atmosphere/exefs_patches/outfit-swap/`.
+- **Peanuts Native (Android):** add `outfit-swap.zip` as a mod for ACNH (Install mod > Zip file). The mod order does
+  not matter.
+- **Switch (Atmosphere):** unzip `outfit-swap.zip` to the root of your SD card. It puts `subsdk7` in
+  `atmosphere/contents/01006F8002326000/exefs/` and the patch in `atmosphere/exefs_patches/outfit-swap/`.
+- **Ryujinx:** right-click the game, Open Mods Directory, and unzip `outfit-swap-emulators.zip` there, so you get
+  `outfit-swap/exefs/` inside the game's mods folder. If the game starts without the mod, clear the PPTC cache
+  (right-click the game, Cache Management).
+- **Eden, yuzu, Citron, Sudachi:** right-click the game, Open Mod Data Location, and unzip
+  `outfit-swap-emulators.zip` there (`outfit-swap/exefs/` inside it). Check that `outfit-swap` is ticked under the
+  game's Add-Ons.
 
 It uses the `subsdk7` slot, so it works next to mods in other slots (QoL Enhancements uses `subsdk6`), but not next
 to another mod that also ships a `subsdk7`. No settings file.
@@ -66,10 +79,11 @@ Seven more hooks, each at a function's first instruction:
   keeping the row's own id. A `DummyFtr`/`NotAvailable` row is a placeholder: its kind is a dummy and its route
   says no source gives it, so nothing in the game should give or place that id (reasoning from those two fields,
   not a search of every table). No ItemParam copy is made (the heaps are full at the 60 fps cap).
-- **Nook Stop list** (`main+0x3126040`): the game lists the copied row itself, sorted by its kind among the Nook
-  Inc. goods. The mod takes it out of the page's items and puts it back right after the upgrades at the top (the 78
-  `MileExchange*`/`SonkatsuRewardShop` items), or first when there are none. Once the player has bought it (flag 975
-  set), or when the flag store cannot be read, it is left out of the list.
+- **Nook Stop list** (`main+0x3126040`): the game lists the copied row itself, then sorts the list by kind, which
+  puts it among the Nook Inc. goods. The mod runs the game's list filter itself and, after its sort, moves the entry
+  to right after the upgrades at the top (the 78 `MileExchange*`/`SonkatsuRewardShop` items and the Nook Miles
+  Ticket), or first when there are none. Once the player has bought it (flag 975 set), or when the flag store cannot
+  be read, it is taken out of the page's items before the filter, so it is not listed.
 - **Item name** (`main+0x1b0bafc`): the copied row's label has no text, so for that id the mod writes
   `Swim Suit Swap` into the game's name buffer.
 - **Purchase done** (`main+0xce1710`) and **ticket demo** (`main+0xca6944`): for that id it sets player flag 975
@@ -77,7 +91,7 @@ Seven more hooks, each at a function's first instruction:
   book" demo, since there is no book.
 - **Details** (`main+0x3123f70`) and **message label lookup** (`main+0x3a0d9a0`): X "Details" opens a popup only for
   rows the game has a message label for, so for that id the mod does what the game does for its own rows with the
-  label `SwimSuitSwap`: it copies it into the list's label string and opens the popup. The label lookup, which every
+  label `SwimSwp` (the list's label string holds 7 characters): it copies it into the list's label string and opens the popup. The label lookup, which every
   message passes through, compares the label and for that one returns the mod's own text: "Swim Suit Swap: Hold
   D-pad Down about 1 second outside, standing still with empty hands, to put on the wet suit from your pockets or take
   it off." Any other label costs about 38 instructions there.
@@ -137,13 +151,15 @@ py -P tools/build.py release out --main <decompressed 3.0.3 main> [--peanuts-tab
 py -P tools/selftest.py out <decompressed 3.0.3 main>
 ```
 
-Writes `out/outfit-swap-release.zip`, `out/subsdk7` and the bare `.ips`. `--main` checks every hook site and gap
+Writes `out/subsdk7`, the bare `.ips`, `out/outfit-swap.zip` (Atmosphere and Peanuts) and
+`out/outfit-swap-emulators.zip` (one mod folder). Releases are built with `--no-log`, one binary for every platform. `--main` checks every hook site and gap
 holds its vanilla words first; `--peanuts-tables` also checks them against Peanuts' rewritten words and QoL's sites
 and bindings. The selftest runs the hook in an emulator (unicorn) against a fake player. Needs `keystone-engine`,
 `unicorn` and `lz4`. The decompressed main is the game's code: bring your own, never commit it. Release builds go in
 this repo's Releases, not in git.
 
-`--wand` builds a test `subsdk7` (version `0.7-wand-test`) that also posts the magic wand's spin and sparkle
+`--debug` (device rounds) also logs every Details entry and the sorted Redeem list.
+`--wand` builds a test `subsdk7` (version `0.8-wand-test`) that also posts the magic wand's spin and sparkle
 animation events after a put-on, to see whether the game plays them outside the wand's own action. It is a build
 flag, not a setting: release builds hold no wand code, so there is no settings file to read and nothing to switch
 on by mistake.

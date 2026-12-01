@@ -1,18 +1,23 @@
 """Build the outfit-swap mod for ACNH 3.0.3 (main build ff1d1c05...).
 
-Usage: build.py release <out dir> [--main <decompressed main image>] [--peanuts-tables <dir>] [--no-log]
+Usage: build.py release <out dir> [--main <decompressed main image>] [--peanuts-tables <dir>] [--no-log] [--debug]
   release  D-pad Down held 40 frames while the local player stands idle (cWait) wears the first wet suit in the
            pockets, or puts the worn wet suit back in a free pocket slot (with full pockets it stays on). Like wearing
            it from the pockets: the game's own pocket remove/add under the pockets' gate, then its OutfitChange action
   --main   the user's own main, decompressed (tools in acnh-qol-peanuts: nso.py). Checks the site and its gaps.
   --peanuts-tables  a folder with main.changed.tsv files (Peanuts' rewritten words) and qol_sites.tsv / qol_bindings.tsv
                     (QoL's patch sites and the run-time bindings its subsdk6 checks, 5 words each) to avoid.
+  --debug  device-round build: also log every Details entry and the sorted Redeem list (needs the log)
   --no-log compile the debug log out: no svc in the module (svcOutputDebugString may not be allowed on a Switch)
 
-Writes <out>/outfit-swap-release.zip in Atmosphere layout:
-  atmosphere/contents/01006F8002326000/exefs/subsdk7
-  atmosphere/exefs_patches/outfit-swap/<build id>.ips
-Peanuts' Install mod > Zip file reads the same layout. Nothing here holds game code: the IPS words are our branches
+Writes <out>/subsdk7, <out>/<build id>.ips and two zips of the same two files (one binary for every platform):
+  outfit-swap.zip            Atmosphere layout (a Switch's SD card root; Peanuts' Install mod > Zip file reads it too)
+                               atmosphere/contents/01006F8002326000/exefs/subsdk7
+                               atmosphere/exefs_patches/outfit-swap/<build id>.ips
+  outfit-swap-emulators.zip  one mod folder for an emulator's mods directory (Ryujinx, Eden and the yuzu family)
+                               outfit-swap/exefs/subsdk7
+                               outfit-swap/exefs/<build id>.ips
+Releases are built with --no-log. Nothing here holds game code: the IPS words are our branches
 plus the hooked function's first instruction (a standard prologue, written out below as assembly).
 
 The probe profile of the RE rounds (logging OutfitChange, WearItem, the tool ring and change-state) was dropped after
@@ -23,7 +28,8 @@ from modkit import Hook, Module, hook_words, ips32, check_main, mov_imm, addr, z
 
 SET = 'outfit-swap'
 TAG = '[outfit-swap] '
-VERSION = '0.7'
+VERSION = '0.8'
+DEBUG = False                     # --debug: log the Details entries and the sorted list (device rounds)
 WAND = False                      # --wand: the wand-effect test build (route b), never released
 PROFILE = 'release'
 
@@ -119,7 +125,9 @@ PG_ROWS, PG_CURSOR = 0x1c1ac, 0x1c318   # page: s32 row index per cursor slot; u
 L_STATE, L_LABEL, L_CAP = 0x828, 0x838, 0x840   # L: popup state (3 = open), the label's FixedSafeString buf / cap
 PG_REQ, PG_REQ_I = 0x1f0, 0x200   # page: u32 requests [4], byte index; a -1 entry gets 4 (as 0x3124208-0x3124228)
 LABEL_FIND = 0x3a0d9a0            # msbt label lookup (msbt x0, const char* label x1) -> x8 {u16* text, s32 chars}
-DT_LABEL = 'SwimSuitSwap'         # our label: in no game msbt, so only our lookup hook answers it
+DT_LABEL = 'SwimSwp'              # our label: in no game msbt, so only our lookup hook answers it. 7 chars at most:
+                                  # L's label string holds 8 bytes (round 15 log: cap 8; the game's labels are
+                                  # 4 digits like '3019'), and 0.7's 'SwimSuitSwap' did not fit, so X did nothing
 DT_TEXT = ('Swim Suit Swap:\n'
            'Hold D-pad Down about 1 second outside,\n'
            'standing still with empty hands, to put on\n'
@@ -271,9 +279,15 @@ ret
 
 
 def dbg_hex():
-    """dbg_hex(const char* prefix, u64 value): logs the prefix and the value's low 32 bits as 8 hex digits."""
+    """dbg_hex(const char* prefix, u64 value): logs the prefix and the value's low 32 bits as 8 hex digits;
+    dbg_hex64 the same with all 64 bits (16 digits)."""
     return f'''
+dbg_hex64:
+mov x12, #60
+b dh_start
 dbg_hex:
+mov x12, #28
+dh_start:
 {addr('x9', M.a('hexbuf'))}
 mov x10, x9
 dh_copy:
@@ -282,7 +296,6 @@ cbz w11, dh_digits
 strb w11, [x10], #1
 b dh_copy
 dh_digits:
-mov x12, #28
 dh_next:
 lsr x11, x1, x12
 and w11, w11, #0xf
@@ -474,8 +487,8 @@ ret
 
 
 # The Nook Stop upgrade ids: every ItemParam row of 3.0.3 whose shop route is MileExchange* or SonkatsuRewardShop
-# (bcsv dump, outfit-swap-13). The game sorts our retyped row by its kind into the Nook Inc. block; h_list moves it
-# to the end of the block of these ids at the top of the list.
+# (bcsv dump, outfit-swap-13; MilePlaneTicket 0x16db, the Nook Miles Ticket, among them). The game sorts our
+# retyped row by its kind into the Nook Inc. block; h_list moves it to the end of the run of these ids at the top.
 UPGRADE_IDS = (
     0x90, 0x299, 0x3c3, 0x3c7, 0x457, 0x5e5, 0x90f, 0xac2, 0xe21, 0xec0, 0x1064, 0x10d5, 0x16db, 0x1c4f, 0x1f5f,
     0x2238, 0x2245, 0x2246, 0x2247, 0x2248, 0x2249, 0x224a, 0x224b, 0x224c, 0x224d, 0x2359, 0x235a, 0x235b, 0x235c,
@@ -487,14 +500,18 @@ PG_SLOTS = 128                    # the page's Item array (the filter walks all 
 
 
 def list_handler():
-    """h_list(regs) at the Nook Stop list filter (it runs on every tab change; the page's 128-Item copy is redone
-    before each). The game lists our retyped row itself (the Load hook runs before the per-row route arrays are
-    built), sorted by kind among the Nook Inc. goods. While `nook` is set: take {nook} out of the page if it is there
-    (later Items move down one); if the local player's flag slot is set (bought) or missing, leave it out; else put
-    it back at the first Item that is empty or not an upgrade (UPGRADE_IDS), moving that Item and the rest up to the
-    next empty one along by one (no empty one: left out). Then recount the first 64 into PG_COUNT. Logs each change
-    of state once: 'listed at <slot>' / 'bought, left out of the list'. First check: `nook` is 0 -> out (3 instrs)."""
+    """h_list(regs) at the Nook Stop list filter (x0 page, w1 tab; it runs on every tab change, and the page's
+    128-Item copy is redone before each). The filter appends the page's Items of the tab to the list L, then sorts L
+    with the tab's comparator (0x2b5ef70 at 0x312753c), which puts our retyped row among the Nook Inc. goods by its
+    kind. So while `nook` is set, h_list runs the filter itself (through the hook's return slot) and returns 1:
+    before it, take {nook} out of the page when the local player's flag slot is set (bought) or missing (later Items
+    move down one), or put it in the first empty Item when it is listed and absent; after it (listed), move our
+    entry in L (Item pointers, L->vt[0x18] -> {{u32 count, Item** items}}) to the first place that is not an upgrade
+    (UPGRADE_IDS, the ticket included), the rest moving up one. Logs each change of state once: 'listed at <index>'
+    / 'bought, left out of the list'. --debug: logs L's count and first ids after each call. First check: `nook` is
+    0 -> out (3 instrs)."""
     tab = ', '.join(f'{i:#x}' for i in UPGRADE_IDS)
+    ret = M.a(f'ret_{[h.handler for h in HOOKS].index("list")}')
     return f'''
 h_list:
 {addr_ld('x9', M.a('nook'))}
@@ -504,12 +521,24 @@ mov x29, sp
 stp x19, x20, [sp, #0x10]
 stp x21, x22, [sp, #0x20]
 stp x23, x24, [sp, #0x30]
+mov x24, x0
 ldr x19, [x0]
+and w20, w9, #0xffff
 {mov_imm('x23', PG_ITEMS)}
 add x23, x19, x23
-mov x22, x9
-and w20, w9, #0xffff
-mov x24, #0
+{addr_ld('x21', M.a('main_base'))}
+{mov_imm('x9', LOCAL_PLAYER)}
+ldrb w9, [x21, x9]
+strb w9, [sp, #0x40]
+mov x0, x21
+add x1, sp, #0x40
+bl flag_ptr
+mov x22, #1
+cbz x0, li_pre
+ldrh w9, [x0]
+cmp w9, #0
+cset x22, ne
+li_pre:
 mov x11, #0
 li_find:
 add x16, x23, x11, lsl #3
@@ -519,10 +548,24 @@ b.eq li_found
 add x11, x11, #1
 cmp x11, #{PG_SLOTS}
 b.lo li_find
-b li_flag
+cbnz x22, li_call
+mov w13, #{EMPTY:#x}
+mov x11, #0
+li_free:
+add x16, x23, x11, lsl #3
+ldrh w9, [x16]
+cmp w9, w13
+b.eq li_put
+add x11, x11, #1
+cmp x11, #{PG_SLOTS}
+b.lo li_free
+b li_call
+li_put:
+mov w9, w20
+str x9, [x23, x11, lsl #3]
+b li_call
 li_found:
-ldr x22, [x23, x11, lsl #3]
-mov x24, #1
+cbz x22, li_call
 li_down:
 add x12, x11, #1
 cmp x12, #{PG_SLOTS}
@@ -534,100 +577,100 @@ b li_down
 li_last:
 mov x9, #{EMPTY:#x}
 str x9, [x23, x11, lsl #3]
-li_flag:
-{addr_ld('x21', M.a('main_base'))}
-{mov_imm('x9', LOCAL_PLAYER)}
-ldrb w9, [x21, x9]
-strb w9, [sp, #0x40]
-mov x0, x21
-add x1, sp, #0x40
-bl flag_ptr
-cbz x0, li_count
-ldrh w9, [x0]
-cbnz w9, li_bought
-mov w13, #{EMPTY:#x}
+li_call:
+ldr x0, [x24]
+ldr x1, [x24, #8]
+{addr_ld('x16', ret)}
+blr x16
+mov x21, #1
+cbnz x22, li_log
+{mov_imm('x9', PG_LIST)}
+add x0, x19, x9
+ldr x8, [x0]
+ldr x8, [x8, #0x18]
+blr x8
+ldr w15, [x0]
+ldr x13, [x0, #8]
+mov x11, #0
+li_k:
+cmp x11, x15
+b.hs li_dbg
+ldr x10, [x13, x11, lsl #3]
+cbz x10, li_kn
+ldrh w9, [x10]
+cmp w9, w20
+b.eq li_have
+li_kn:
+add x11, x11, #1
+b li_k
+li_have:
+mov x22, x10
+sub x15, x15, #1
+li_rm:
+cmp x11, x15
+b.hs li_rmd
+add x14, x11, #1
+ldr x9, [x13, x14, lsl #3]
+str x9, [x13, x11, lsl #3]
+mov x11, x14
+b li_rm
+li_rmd:
 adr x12, li_upg
 mov x11, #0
-li_t:
-add x16, x23, x11, lsl #3
-ldrh w9, [x16]
-cmp w9, w13
-b.eq li_e
+li_p:
+cmp x11, x15
+b.hs li_ins
+ldr x10, [x13, x11, lsl #3]
+cbz x10, li_ins
+ldrh w9, [x10]
 mov x14, #0
 li_m:
-ldrh w15, [x12, x14, lsl #1]
-cmp w15, w9
-b.eq li_next
+ldrh w16, [x12, x14, lsl #1]
+cmp w16, w9
+b.eq li_pn
 add x14, x14, #1
 cmp x14, #{len(UPGRADE_IDS)}
 b.lo li_m
-b li_e
-li_next:
+b li_ins
+li_pn:
 add x11, x11, #1
-cmp x11, #{PG_SLOTS}
-b.lo li_t
-b li_count
-li_e:
-mov x12, x11
-li_e2:
-add x16, x23, x12, lsl #3
-ldrh w9, [x16]
-cmp w9, w13
-b.eq li_up
-add x12, x12, #1
-cmp x12, #{PG_SLOTS}
-b.lo li_e2
-b li_count
+b li_p
+li_ins:
+mov x14, x15
 li_up:
-cmp x12, x11
-b.ls li_put
-sub x14, x12, #1
-ldr x9, [x23, x14, lsl #3]
-str x9, [x23, x12, lsl #3]
-mov x12, x14
+cmp x14, x11
+b.ls li_set
+sub x16, x14, #1
+ldr x9, [x13, x16, lsl #3]
+str x9, [x13, x14, lsl #3]
+mov x14, x16
 b li_up
-li_put:
-str x22, [x23, x11, lsl #3]
-mov x24, #1
+li_set:
+str x22, [x13, x11, lsl #3]
 add x21, x11, #0x100
-b li_log
-li_bought:
-mov x21, #1
 li_log:
 {addr('x9', M.a('listed'))}
 ldr x10, [x9]
 cmp x10, x21
-b.eq li_count
+b.eq li_dbg
 str x21, [x9]
 cmp x21, #1
 b.eq li_logb
 {addr('x0', M.s(TAG + 'nook stop: listed at '))}
 sub x1, x21, #0x100
 bl dbg_hex
-b li_count
+b li_dbg
 li_logb:
 {addr('x0', M.s(TAG + 'nook stop: bought, left out of the list'))}
 bl dbg
-li_count:
-cbz x24, li_out
-mov w13, #{EMPTY:#x}
-mov x11, #0
-mov w10, #0
-li_c:
-add x16, x23, x11, lsl #3
-ldrh w9, [x16]
-cmp w9, w13
-cinc w10, w10, ne
-add x11, x11, #1
-cmp x11, #{LIST_MAX}
-b.lo li_c
-{mov_imm('x9', PG_COUNT)}
-str w10, [x19, x9]
-li_out:
+li_dbg:
+{list_dump() if DEBUG else ''}
+mov w0, #1
 ldp x23, x24, [sp, #0x30]
 ldp x21, x22, [sp, #0x20]
 ldp x19, x20, [sp, #0x10]
 ldp x29, x30, [sp], #0x50
+ret
 li_zero:
 mov w0, #0
 ret
@@ -635,6 +678,39 @@ li_upg:
 .short {tab}
 .balign 4
 '''
+
+
+def list_dump():
+    """--debug, inside h_list (x19 = page): two lines, 'list <count><id0><id1><id2>' and 'list+ <id3>..<id6>', from
+    L after the filter (an id past the count is ffff)."""
+    lines = []
+    for name, first in (('list ', None), ('list+ ', 3)):
+        ks = [None, 0, 1, 2] if first is None else [3, 4, 5, 6]
+        body = []
+        for k in ks:
+            if k is None:
+                body.append('ldr w9, [x0]\norr x1, x1, x9')
+                continue
+            body.append(f'''lsl x1, x1, #16
+ldr w9, [x0]
+mov w10, #0xffff
+cmp w9, #{k}
+b.ls ld_{name.strip().replace('+', 'p')}_{k}
+ldr x10, [x0, #8]
+ldr x10, [x10, #{8 * k}]
+ldrh w10, [x10]
+ld_{name.strip().replace('+', 'p')}_{k}:
+orr x1, x1, x10''')
+        lines.append(f'''{mov_imm('x9', PG_LIST)}
+add x0, x19, x9
+ldr x8, [x0]
+ldr x8, [x8, #0x18]
+blr x8
+mov x1, #0
+{chr(10).join(body)}
+{addr('x0', M.s(TAG + name))}
+bl dbg_hex64''')
+    return '\n'.join(lines)
 
 
 def name_handler():
@@ -713,8 +789,10 @@ def details_handler():
     finds it (cursor slot -> row index -> L->vt[0x18] items). A label string too small for DT_LABEL: as vanilla (no
     popup). First check: `nook` 0 or another event -> out."""
     n = len(DT_LABEL)
+    pre = 'stp x0, x30, [sp, #-0x10]!\nbl det_log\nldp x0, x30, [sp], #0x10' if DEBUG else ''
     return f'''
 h_det:
+{pre}
 {addr_ld('x9', M.a('nook'))}
 cbz x9, dt_zero
 ldr x10, [x0, #8]
@@ -788,6 +866,69 @@ ldp x29, x30, [sp], #0x40
 ret
 dt_zero:
 mov w0, #0
+ret
+'''
+
+
+def det_log():
+    """--debug: det_log(regs) on every h_det entry logs 'det <id><count><row><cursor><event><cap>' (16 hex digits:
+    u16 id of the cursor's row or ffff, u8 L count, u8 row, u8 cursor slot, u8 event, u16 label cap) when it differs
+    from the last one logged."""
+    return f'''
+det_log:
+stp x29, x30, [sp, #-0x30]!
+mov x29, sp
+stp x19, x20, [sp, #0x10]
+stp x21, x22, [sp, #0x20]
+ldr x19, [x0]
+ldr x10, [x0, #8]
+ldr w20, [x10, #0x10]
+and x20, x20, #0xff
+lsl x20, x20, #16
+{mov_imm('x9', PG_CURSOR)}
+ldr w10, [x19, x9]
+and x11, x10, #0xff
+orr x20, x20, x11, lsl #24
+cmp w10, #8
+csel x10, x10, xzr, lo
+{mov_imm('x9', PG_ROWS)}
+add x9, x19, x9
+ldrsw x21, [x9, x10, lsl #2]
+and x11, x21, #0xff
+orr x20, x20, x11, lsl #32
+{mov_imm('x22', PG_LIST)}
+add x22, x19, x22
+ldr w9, [x22, #{L_CAP:#x}]
+and x9, x9, #0xffff
+orr x20, x20, x9
+ldr x8, [x22]
+ldr x8, [x8, #0x18]
+mov x0, x22
+blr x8
+ldr w9, [x0]
+and x11, x9, #0xff
+orr x20, x20, x11, lsl #40
+mov x11, #0xffff
+cmp x21, x9
+b.hs dl_id
+ldr x10, [x0, #8]
+ldr x10, [x10, x21, lsl #3]
+cbz x10, dl_id
+ldrh w11, [x10]
+dl_id:
+orr x20, x20, x11, lsl #48
+{addr('x9', M.a('detlast'))}
+ldr x10, [x9]
+cmp x10, x20
+b.eq dl_end
+str x20, [x9]
+{addr('x0', M.s(TAG + 'det '))}
+mov x1, x20
+bl dbg_hex64
+dl_end:
+ldp x21, x22, [sp, #0x20]
+ldp x19, x20, [sp, #0x10]
+ldp x29, x30, [sp], #0x30
 ret
 '''
 
@@ -1381,21 +1522,23 @@ ret
 def gen():
     """The module text; it runs once per layout pass, so string and variable addresses are current."""
     M.var('st', ST_SIZE, bss=True)
-    for v, n in (('nook', 8), ('armed', 8), ('listed', 8), ('wand_n', 8), ('hexbuf', 0x80)): M.var(v, n, bss=True)
+    for v, n in (('nook', 8), ('armed', 8), ('listed', 8), ('detlast', 8), ('wand_n', 8), ('hexbuf', 0x80)): M.var(v, n, bss=True)
     return (init(HOOKS) + dbg() + dbg_hex() + flag_ptr() + suit_slot() + find_suit() + gate()
             + ''.join(stub(i, h) for i, h in enumerate(HOOKS)) + wait_handler() + load_handler() + list_handler()
-            + name_handler() + shop_selected() + buy_handler() + demo_handler() + details_handler() + label_handler()
+            + name_handler() + shop_selected() + buy_handler() + demo_handler() + details_handler() + (det_log() if DEBUG else '') + label_handler()
             + (wand_fx() if WAND else ''))
 
 
 def main():
-    global M, LOG, WAND, VERSION
+    global M, LOG, WAND, VERSION, DEBUG
     a = sys.argv[1:]
     if len(a) < 2 or a[0] != PROFILE: sys.exit(__doc__)
     out = a[1]
     LOG = '--no-log' not in a
     WAND = '--wand' in a
     if WAND: VERSION += '-wand-test'
+    DEBUG = '--debug' in a and LOG
+    if DEBUG: VERSION += '-debug'
     changed, avoid = set(), set()
     if '--peanuts-tables' in a:
         d = a[a.index('--peanuts-tables') + 1]
@@ -1427,14 +1570,15 @@ def main():
     recs = [r for i, h in enumerate(HOOKS) for r in hook_words(h, i)]
     ips = ips32(recs)
     os.makedirs(out, exist_ok=True)
-    name = f'outfit-swap-{PROFILE}'
     open(os.path.join(out, 'subsdk7'), 'wb').write(nso)
     open(os.path.join(out, f'{BUILD_ID}.ips'), 'wb').write(ips)
-    z = zipfile_bytes([(f'atmosphere/contents/{TITLE}/exefs/subsdk7', nso),
-                       (f'atmosphere/exefs_patches/{SET}/{BUILD_ID}.ips', ips)])
-    open(os.path.join(out, name + '.zip'), 'wb').write(z)
+    layouts = {f'{SET}.zip': ((f'atmosphere/contents/{TITLE}/exefs/subsdk7', nso),
+                              (f'atmosphere/exefs_patches/{SET}/{BUILD_ID}.ips', ips)),
+               f'{SET}-emulators.zip': ((f'{SET}/exefs/subsdk7', nso), (f'{SET}/exefs/{BUILD_ID}.ips', ips))}
+    for zname, files in layouts.items():
+        open(os.path.join(out, zname), 'wb').write(zipfile_bytes(list(files)))
     text_used = len(M.text.rstrip(b'\0'))
-    print(f'{name} {VERSION}{"" if LOG else " (no log)"}: text {text_used:#x} used, segments {M.seg}, '
+    print(f'{SET} {VERSION}{"" if LOG else " (no log)"}: text {text_used:#x} used, segments {M.seg}, '
           f'nso {len(nso)} B, ips {len(ips)} B, {len(recs)} records')
 
 

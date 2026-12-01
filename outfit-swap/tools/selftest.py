@@ -257,11 +257,10 @@ VERSION0 = build.VERSION
 
 def module_layout(mod):
     """Rebuild the module's layout in process (build.gen twice, as build.main does) to find its variables; the text must
-    equal the built one, which also tells the wand-test build (and a --no-log build) apart."""
-    for wand in (False, True):
-        for log in (True, False):
-            build.LOG, build.WAND = log, wand
-            build.VERSION = VERSION0 + ('-wand-test' if wand else '')
+    equal the built one, which also tells the wand-test, --no-log and --debug builds apart."""
+    for wand, log, debug in ((0, 1, 0), (0, 0, 0), (0, 1, 1), (1, 1, 0), (1, 0, 0)):
+            build.LOG, build.WAND, build.DEBUG = log, wand, debug
+            build.VERSION = VERSION0 + ('-wand-test' if wand else '') + ('-debug' if debug else '')
             build.M = M = Module(); M.layout(build.HOOKS); build.gen(); M.layout(build.HOOKS); M.build(build.gen())
             if M.text == mod[:len(M.text)]: return M, wand
     raise AssertionError('the module text does not match any build.gen() variant')
@@ -520,7 +519,9 @@ def hook_tests(u, env, calls, logs, count):
     st = {'fell': False}
     idle_regs = {}
 
-    def stop(uc, a, sz, ud): st['fell'] = True; uc.emu_stop()
+    def stop(uc, a, sz, ud):
+        if a == MAIN + site['List'] + 4 and MOD <= uc.reg_read(X(30)) < MOD + 0x100000: return   # h_list's own call
+        st['fell'] = True; uc.emu_stop()
     for n in ('Load', 'List', 'Name', 'Buy', 'Demo', 'Details', 'Label'):
         u.hook_add(UC_HOOK_CODE, stop, None, MAIN + site[n] + 4, MAIN + site[n] + 4)
     VT10 = STUB + 0xc000                # the name object's vt[0x10] stand-in
@@ -562,6 +563,7 @@ def hook_tests(u, env, calls, logs, count):
         assert all(u.reg_read(D(i)) == 0xd0d0_0000_0000 + i for i in SIMD_KEPT), name
         full = {**r, 30: RET, 31: STACK + 0x80000}
         st['delta'] = {i: after[i] for i in full if after[i] != full[i]}
+        logs[:] = [l for l in logs if not l.startswith((TAG + 'list', TAG + 'det '))]   # --debug lines
         return st['fell'], after[0], n
 
     def said(*lines): return logs == (list(lines) if LOGGED else [])
@@ -644,58 +646,81 @@ def hook_tests(u, env, calls, logs, count):
     print('load (c) no free row, (d) no template, fields missing, (e) null table: nook 0, logged, fell through')
 
     # ---- h_list ----------------------------------------------------------------------------------------------------
+    # h_list runs the filter itself (through the return slot, which ends at site+4): a code hook there stands in for
+    # the filter's body when the caller is the module (x30 in MOD): it builds L from the page's Items of the tab,
+    # sorted like the game (upgrades first, then by kind, ours among the goods), sets the count and returns.
     PAGE_A = NK
     NOOK = build.NOOK_ID
-
     N = build.PG_SLOTS
-
-    def page(fill, count=5):
-        u.mem_write(PAGE_A, b'\0' * (build.PG_ITEMS + 8 * N))
-        for i in range(N): q(PAGE_A + build.PG_ITEMS + 8 * i, fill(i))
-        q(PAGE_A + build.PG_COUNT, count, 4)
-
-    def items(): return [rd(PAGE_A + build.PG_ITEMS + 8 * i, 8) for i in range(N)]
-    cnt = lambda: rd(PAGE_A + build.PG_COUNT, 4)
     E = build.EMPTY
     UP = (0x16db, 0x3963, 0x2405)                                           # upgrades first, as the game lists them
     TAIL = 0x9a00_0000_0000_0000                                            # the upper bytes of an Item are kept
-    game = lambda i: (UP + (0x100, 0x101, 0x102, NOOK | TAIL, 0x103))[i] if i < 8 else E   # ours sorted by kind
-    page(game, 8)
+    LARR, LPTRS, LVT = NK + 0x90000, NK + 0x91000, NK + 0x92000
+    LFN0 = STUB + 0xc800                                                    # PAGE_A's L->vt[0x18] stand-in: returns LARR
+    u.mem_write(LFN0, asm(f'{mov_imm("x0", LARR)}\n' + CLOB, LFN0))
+    flt = {'skip': (), 'n': 0}                                              # ids of another tab; filter runs
+
+    def sortkey(i):
+        return (0, UP.index(i), 0) if i in UP else (1, 0x102, 1) if i == NOOK else (1, i, 0)
+
+    def filt(uc, a, sz, ud):
+        if not MOD <= uc.reg_read(X(30)) < MOD + 0x100000: return
+        flt['n'] += 1
+        sel = [(k, rd(PAGE_A + build.PG_ITEMS + 8 * k, 2)) for k in range(N)]
+        sel = sorted([t for t in sel if t[1] != E and t[1] not in flt['skip']], key=lambda t: sortkey(t[1]))
+        q(LARR, len(sel), 4); q(LARR + 8, LPTRS)
+        for j, (k, _) in enumerate(sel): q(LPTRS + 8 * j, PAGE_A + build.PG_ITEMS + 8 * k)
+        q(PAGE_A + build.PG_COUNT, len(sel), 4)
+        uc.reg_write(UC_ARM64_REG_SP, uc.reg_read(UC_ARM64_REG_SP) + 0xc0)  # undo the displaced sub sp, #0xc0
+        uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(X(30)))
+    u.hook_add(UC_HOOK_CODE, filt, None, MAIN + site['List'] + 4, MAIN + site['List'] + 4)
+
+    def page(fill):
+        u.mem_write(PAGE_A, b'\0' * (build.PG_ITEMS + 8 * N))
+        for i in range(N): q(PAGE_A + build.PG_ITEMS + 8 * i, fill(i))
+        q(PAGE_A + build.PG_LIST, LVT); q(LVT + 0x18, LFN0); q(LARR, 0xdead, 4)
+        flt['n'] = 0
+
+    def items(): return [rd(PAGE_A + build.PG_ITEMS + 8 * i, 8) for i in range(N)]
+    def lids(): return [rd(rd(LPTRS + 8 * j, 8), 2) for j in range(rd(LARR, 4))]
+    game = lambda i: (UP + (0x100, 0x101, 0x102, NOOK | TAIL, 0x103))[i] if i < 8 else E
+    gitems = [game(i) for i in range(N)]
+    page(game)
     setvar('nook', NOOK); setvar('listed', 0); env.flag(0)
-    fell, _, n = hcall('List', x0=PAGE_A)
-    want = list(UP) + [NOOK | TAIL, 0x100, 0x101, 0x102, 0x103] + [E] * (N - 8)
-    assert fell and items() == want and cnt() == 8, [hex(x) for x in items()[:9]]
+    fell, _, n_list = hcall('List', x0=PAGE_A, x1=0x60)
+    want = list(UP) + [NOOK, 0x100, 0x101, 0x102, 0x103]
+    assert not fell and flt['n'] == 1 and lids() == want and items() == gitems, ([hex(x) for x in lids()], fell)
     assert said(TAG + 'nook stop: listed at 00000003'), logs
-    hcall('List', x0=PAGE_A)                                                # a second call: same place, no second log
-    assert items() == want and cnt() == 8 and not logs, ([hex(x) for x in items()[:9]], logs)
-    page(lambda i: (UP + (0x100,))[i] if i < 4 else E, 4)                   # not listed by the game: put in, counted
-    hcall('List', x0=PAGE_A)
-    assert items()[:6] == list(UP) + [NOOK, 0x100, E] and cnt() == 5 and not logs
-    page(lambda i: UP[i] if i < 3 else E, 3); hcall('List', x0=PAGE_A)      # only upgrades: after them
-    assert items()[:5] == list(UP) + [NOOK, E] and cnt() == 4 and not logs                  # same slot: no new log
-    page(lambda i: NOOK if i == 0 else (0x100 if i == 1 else E), 2)         # no upgrades: first
-    hcall('List', x0=PAGE_A)
-    assert items()[:3] == [NOOK, 0x100, E] and cnt() == 2 and said(TAG + 'nook stop: listed at 00000000'), logs
-    page(lambda i: 0x100 + i, 64); hcall('List', x0=PAGE_A)                 # no empty Item: left out, untouched
-    assert items() == [0x100 + i for i in range(N)] and cnt() == 64 and not logs
-    page(lambda i: NOOK if i == N - 1 else 0x100 + i, 64); hcall('List', x0=PAGE_A)  # ours last of a full page
-    assert items() == [NOOK] + [0x100 + i for i in range(N - 1)] and cnt() == 64, [hex(x) for x in items()[:3]]
-    page(game, 8); env.flag(1)                                              # bought: taken out, logged once
+    page(game); hcall('List', x0=PAGE_A)                                    # a second call: same place, no second log
+    assert lids() == want and items() == gitems and not logs, ([hex(x) for x in lids()], logs)
+    page(lambda i: (UP + (0x100,))[i] if i < 4 else E); hcall('List', x0=PAGE_A)    # not on the page: put in
+    assert items()[:6] == list(UP) + [0x100, NOOK, E] and lids() == list(UP) + [NOOK, 0x100] and not logs
+    page(lambda i: UP[i] if i < 3 else E); hcall('List', x0=PAGE_A)         # only upgrades: after them
+    assert lids() == list(UP) + [NOOK] and not logs
+    page(lambda i: (0x101, NOOK, 0x100)[i] if i < 3 else E); hcall('List', x0=PAGE_A)  # no upgrades: first
+    assert lids() == [NOOK, 0x100, 0x101] and said(TAG + 'nook stop: listed at 00000000'), ([hex(x) for x in lids()], logs)
+    page(lambda i: 0x100 + i); hcall('List', x0=PAGE_A)                     # no empty Item: left out, untouched
+    assert items() == [0x100 + i for i in range(N)] and NOOK not in lids() and len(lids()) == N and not logs
+    flt['skip'] = (NOOK,); page(game); hcall('List', x0=PAGE_A, x1=0x61)    # another tab: the filter leaves it out
+    assert items() == gitems and NOOK not in lids() and not logs, logs
+    flt['skip'] = ()
+    page(game); env.flag(1)                                                 # bought: taken out, logged once
     fell, _, n_flag = hcall('List', x0=PAGE_A)
-    assert fell and items() == list(UP) + [0x100, 0x101, 0x102, 0x103] + [E] * (N - 7) and cnt() == 7
-    assert said(TAG + 'nook stop: bought, left out of the list'), logs
-    page(lambda i: UP[i] if i < 3 else E, 3); hcall('List', x0=PAGE_A)      # bought, not on the page: untouched
-    assert items()[:4] == list(UP) + [E] and cnt() == 3 and not logs
-    env.flag(0); setvar('nook', 0); page(game, 8)
+    assert not fell and items() == list(UP) + [0x100, 0x101, 0x102, 0x103] + [E] * (N - 7)
+    assert lids() == list(UP) + [0x100, 0x101, 0x102, 0x103] and said(TAG + 'nook stop: bought, left out of the list'), logs
+    page(lambda i: UP[i] if i < 3 else E); hcall('List', x0=PAGE_A)        # bought, not on the page: untouched
+    assert items()[:4] == list(UP) + [E] and lids() == list(UP) and not logs
+    env.flag(0); setvar('nook', 0); page(game)
     fell, _, n_idle = hcall('List', x0=PAGE_A)
-    assert fell and items()[6] == NOOK | TAIL and cnt() == 8 and not logs
+    assert fell and flt['n'] == 0 and items() == gitems and not logs
     idle['list'] = n_idle
-    u.mem_write(PD + build.REC_FLAGS, bytes(16)); setvar('nook', NOOK)      # no flag store: left out
-    fell, _, _ = hcall('List', x0=PAGE_A)
-    assert fell and NOOK not in [x & 0xffff for x in items()] and cnt() == 7 and not logs
+    u.mem_write(PD + build.REC_FLAGS, bytes(16)); setvar('nook', NOOK); setvar('listed', 0)   # no flag store: left out
+    page(game); fell, _, _ = hcall('List', x0=PAGE_A)
+    assert not fell and NOOK not in [x & 0xffff for x in items()] and NOOK not in lids()
+    assert said(TAG + 'nook stop: bought, left out of the list'), logs
     u.mem_write(PD + build.REC_FLAGS, struct.pack('<QQ', env.FL, 0))
-    print(f'list: moved to the end of the upgrades (kept its bytes), put in when absent, full page untouched, bought / '
-          f'no store: taken out; {n_idle} idle, {n_flag} flag set')
+    print(f'list: placed after the upgrades in the sorted list (page Item kept), put in when absent, full page / '
+          f'other tab untouched, bought / no store: taken out; {n_list} listed, {n_flag} flag set, {n_idle} idle')
 
     # ---- h_name ----------------------------------------------------------------------------------------------------
     OBJ, VT, BUF, ITEM = NK + 0x31000, NK + 0x31100, NK + 0x32000, NK + 0x38000
@@ -786,7 +811,7 @@ def hook_tests(u, env, calls, logs, count):
     q(L, VTL); q(VTL + 0x18, LFN); q(ARR + 8, ITEMS)
     for k in range(4): q(ITEMS + 8 * k, IT + 0x10 * k); q(IT + 0x10 * k, 0x100 + k)
 
-    def det(item, nook=NOOK, event=0, count=4, slot=2, row=1, cap=0x40, req=-1):
+    def det(item, nook=NOOK, event=0, count=4, slot=2, row=1, cap=8, req=-1):
         if row < 4: q(IT + 0x10 * row, item, 2)
         q(ARR, count, 4); q(PG + build.PG_CURSOR, slot, 4)
         for k in range(8): q(PG + build.PG_ROWS + 4 * k, row if k == (slot if slot < 8 else 0) else 7, 4)
@@ -830,7 +855,7 @@ def hook_tests(u, env, calls, logs, count):
         return hcall('Label', x0=MSBT, x1=0 if label is None else KEY, x8=RES)
 
     fell, _, n_lbl = lbl(b'3019')                                           # learns the idle fall-through first
-    for what in (b'3019', b'SwimSuit', build.DT_LABEL.encode() + b'X', b'swimSuitSwap', b'', None):
+    for what in (b'3019', b'SwimSuitSwap', build.DT_LABEL.encode()[:-1], build.DT_LABEL.encode() + b'X', build.DT_LABEL.lower().encode(), b'', None):
         fell, _, n = lbl(what)
         assert fell and bytes(u.mem_read(RES, 16)) == b'\xaa' * 16 and not logs, what
     idle['label'] = n_lbl
@@ -845,7 +870,7 @@ def hook_tests(u, env, calls, logs, count):
     for k, v in idle.items():
         hook, _, case = k.partition(' ')
         print(f'IDLE {hook} {v}' + (f'   ({case})' if case else ''))
-        assert v <= (40 if case in ('', 'nook 0') else IDLE_MAX), (k, v)   # nook 0 / not armed: site + gaps + stub
+        assert build.DEBUG or v <= (40 if case in ('', 'nook 0') else IDLE_MAX), (k, v)   # --debug logs every entry; nook 0 / not armed: site + gaps + stub
 
 
 if __name__ == '__main__':
