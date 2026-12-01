@@ -301,10 +301,20 @@ static int tables_same(void) {
 // Every rock row digs up to the one rock item, GardenEditStone 14136 (named "rock" in every language; the B-E ids
 // have untranslated placeholder names).
 #define ROCK_DUG 14136
+// The release's tables zip (tools/tables.py, for the ACNH Mod Manager) holds both edits: then the loaded tables have
+// them and nothing is written. When another mod's table won (or no tables zip is installed), the same cells are set here.
+static int icon_in_table(void) {
+    u32 h = *(u32 *)(row_of(g_ip, STONE_ITEM) + IP_MENUICON);
+    for (int i = 0; i < NROCK; i++) if (*(u32 *)(row_of(g_ip, ROCK_ITEM[i]) + IP_MENUICON) != h) return 0;
+    return 1;
+}
 static void patch_rows(void) {
-    for (int i = 0; i < NROCK; i++) *(u16 *)(g_fgrow[i] + FG_DIG) = ROCK_DUG;
-    log2("rock rows patched: DigItem ", ROCK_DUG, " own BuryItem ", g_bury_own[0]);
-    g_icon_done = icon_patch();
+    int set = 0;
+    for (int i = 0; i < NROCK; i++) if (*(u16 *)(g_fgrow[i] + FG_DIG) != ROCK_DUG) { *(u16 *)(g_fgrow[i] + FG_DIG) = ROCK_DUG; set++; }
+    log2("DigItem ", ROCK_DUG, set ? " set in memory on rows: " : " from the table, rows set: ", (u64)set);
+    // The icon cache is built from the table at load, so a table that holds the stone's icon needs nothing more.
+    if (icon_in_table()) { dbg("[movable-rocks] menu icon from the table"); g_icon_done = 1; }
+    else g_icon_done = icon_patch();
 }
 // Planting on: row `row` alone names the rock item as its BuryItem, so a plant gives that row's shape (the converter
 // takes the only matching row). pass_end moves it on after each plant, so planted rocks vary in shape like the
@@ -704,6 +714,14 @@ extern EXPORT char nndetailRoGetRoDataStart[];
 __attribute__((visibility("hidden"))) void mr_init(void) {
     u64 base = (u64)nndetailRoGetRoDataStart - OFF_EXPORT;
     if (!streq_n((const char *)(base + OFF_CHECKSTR), "FgMainParam.bcsv", 17)) { dbg("[movable-rocks] not ACNH 3.0.3 main: off"); return; }
+    // The update guard: every piece of main the mod relies on must match 3.0.3 (tools/build.py FINGERPRINTS), so a
+    // changed game, or another mod's patch at one of them, leaves the game untouched.
+    for (int i = 0; i < FP_N; i++) {
+        const u8 *c = (const u8 *)(base + FP_W[i].off);
+        u32 h = 0x811c9dc5u;
+        for (int j = 0; j < 20; j++) h = (h ^ c[j]) * 0x01000193u;
+        if (h != FP_W[i].fnv) { g_main = base; log2("game code not as expected at main+", FP_W[i].off, ": off; fingerprint ", h); g_main = 0; return; }
+    }
     g_main = base;
     // DT_INIT runs on the thread that goes on to run nnMain (Peanuts: inside nn::init::Start, loader.c:1217), the
     // game's main thread. Pockets are changed only from it.

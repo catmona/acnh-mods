@@ -3,11 +3,16 @@
 Needs zig (py -m pip install --user ziglang) and pyelftools. Run from anywhere:
     py tools/build.py            -> out/subsdk8, out/<BUILD_ID>.ips, out/movable-rocks.zip, out/movable-rocks-emulators.zip
     py tools/build.py --main work/main-asm/main.bin   also checks the IPS sites against a vanilla main 3.0.3 image
+    py tools/build.py --romfs <dump>/romfs            also writes out/movable-rocks-tables.zip (tools/tables.py)
 movable-rocks.zip is laid out as Atmosphere (atmosphere/contents/01006F8002326000/{exefs,romfs} and
 atmosphere/exefs_patches/movable-rocks/<BUILD_ID>.ips); Peanuts' mod importer reads that layout too.
 movable-rocks-emulators.zip holds one mod folder, movable-rocks/{exefs/subsdk8, exefs/<BUILD_ID>.ips, romfs}, for an
-emulator's mods directory of the game (Ryujinx, the yuzu family). Nothing it writes
+emulator's mods directory of the game (Ryujinx, the yuzu family). Nothing it writes from the sources alone
 holds game code or game bytes: the IPS words are our own branches, built here from addresses.
+movable-rocks-tables.zip (only with --romfs) holds romfs/Bcsv/{FgMainParam,ItemParam}.bcsv: the user's own tables
+with the mod's cells edited, for the ACNH Mod Manager, which merges them with other mods' tables. It is a separate zip
+because unzipped onto the SD card a whole table replaces another mod's (Jubbsticks' Additions and ACNH Combined ship
+ItemParam.bcsv); the install zips carry no tables and the module makes the same edits in memory when they are missing.
 
 The IPS (main 3.0.3): the shovel's tile check 0x21f7c24 tests the fruit-power bit on a rock at 0x21f7e14
 (tbnz w8,#0 -> 0x21f7f34, the powered break). That word becomes a plain b to a three-gap trampoline in unused
@@ -31,6 +36,8 @@ at 0x1a14734. Only w9/w10 change (scratch at a function's entry). This needs no 
 """
 import argparse, hashlib, io, os, struct, subprocess, sys, zipfile
 from elftools.elf.elffile import ELFFile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tables
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -48,6 +55,20 @@ CHECK_FIRST = 0xf9400808                     # its first word, ldr x8,[x0,#0x10]
 CHECK_GAPS = (0x1a0e7b4, 0x1a0f9f4, 0x1a102d4, 0x1a12e34, 0x1a17df4, 0x1a199b4, 0x1a1a5b4)   # C1-C5, NO, YES
 ROCK_ITEMS = (14136, 1142, 1144, 1146, 1147)  # GardenEditStone, B-E (the module's ROCK_ITEM)
 GATE = 0x5a05f80                             # main bss slack 0x5a05a18-0x5a06000; outfit-swap's SLOTS use 0x5a05c00-0x5a05c08
+# The update guard: a fingerprint (FNV-1a 32 of the first five instruction words, the span the community's Skyline
+# plugins check before hooking, e.g. Rafacasari/additions-patches) of each piece of main the mod depends on. The
+# module checks them at start and stays off on any mismatch, so a game update or another mod's patch there leaves the
+# game as it is. Fingerprints, not the words, so no game code is kept here. --main checks them against a vanilla image.
+FINGERPRINTS = (
+    (0x24830c0, 0x5eaca8ce),   # the player data lookup the module calls
+    (0x113c9b0, 0x538edbea),   # the only DigItem reader
+    (0x1968da0, 0x534b9809),   # the menu icon cache build
+    (0x19f43a0, 0x8aa5b195),   # the menu icon read
+    (NO_POWER, 0xd3eea2ae),    # the plain hit the trampoline falls back to
+    (DIG_UP, 0xc5f73e0f),      # the tree's powered dig-up it branches to
+    (BREAK, 0x760b6cf3),       # the powered break
+    (0x1a14734, 0xb92a766e),   # the pocketable check after its first word
+)
 CFLAGS = ['-target', 'aarch64-freestanding-none', '-mcpu=cortex_a57', '-ffixed-x18', '-fPIC', '-Os', '-ffreestanding',
           '-fno-builtin', '-fvisibility=hidden', '-fno-stack-protector', '-mno-outline-atomics', '-fno-exceptions',
           '-fno-asynchronous-unwind-tables', '-fno-unwind-tables', '-Wall', '-Werror', '-Wno-unused-function', '-Wno-unused-command-line-argument']
@@ -129,11 +150,21 @@ def ips32(words):
     return out + b'EEOF'
 
 
+def fnv20(img, o):
+    h = 0x811c9dc5
+    for x in img[o:o + 20]:
+        h = ((h ^ x) * 0x01000193) & 0xffffffff
+    return h
+
+
 def ips_header(words):
     rows = ',\n'.join(f'    {{{o:#x}, {w:#010x}}}' for o, w in words)
-    return (f'// written by tools/build.py: the IPS words (main offset, word) and the gate byte\n'
+    fps = ',\n'.join(f'    {{{o:#x}, {h:#010x}}}' for o, h in FINGERPRINTS)
+    return (f'// written by tools/build.py: the IPS words (main offset, word), the gate byte and the code fingerprints\n'
             f'#define IPS_N {len(words)}\n#define GATE_OFF {GATE:#x}\n'
-            f'static const struct {{ u32 off, word; }} IPS_W[IPS_N] = {{\n{rows}\n}};\n')
+            f'static const struct {{ u32 off, word; }} IPS_W[IPS_N] = {{\n{rows}\n}};\n'
+            f'#define FP_N {len(FINGERPRINTS)}\n'
+            f'static const struct {{ u32 off, fnv; }} FP_W[FP_N] = {{\n{fps}\n}};\n')
 
 
 def check_main(path):
@@ -148,7 +179,11 @@ def check_main(path):
     bad = [hex(o) for o in gap_words if rd(o)]
     if bad:
         sys.exit(f'{path}: gap words not zero: {", ".join(bad)}')
-    print(f'main checked: site {VANILLA_SITE:#010x}, check {CHECK_FIRST:#010x}, {len(gap_words)} gap words zero')
+    bad = [f'{o:#x} ({fnv20(img, o):#010x})' for o, h in FINGERPRINTS if fnv20(img, o) != h]
+    if bad:
+        sys.exit(f'{path}: fingerprints differ at {", ".join(bad)}')
+    print(f'main checked: site {VANILLA_SITE:#010x}, check {CHECK_FIRST:#010x}, {len(gap_words)} gap words zero, '
+          f'{len(FINGERPRINTS)} fingerprints')
 
 
 def run(cmd):
@@ -223,6 +258,7 @@ def elf_to_nso(elf_path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--main', help='vanilla main 3.0.3 image (offset = address) to check the IPS sites against')
+    ap.add_argument('--romfs', help="a 3.0.3 romfs dump (the folder holding Bcsv/): also write movable-rocks-tables.zip")
     a = ap.parse_args()
     words = ips_words()
     if a.main:
@@ -242,6 +278,10 @@ def main():
         'movable-rocks-emulators.zip': (('movable-rocks/exefs/subsdk8', nso), (f'movable-rocks/exefs/{BUILD_ID}.ips', ips),
                                         ('movable-rocks/romfs/movable-rocks.ini', ini)),
     }
+    if a.romfs:
+        edited, line = tables.apply(a.romfs)
+        print(line)
+        layouts['movable-rocks-tables.zip'] = tuple((f'romfs/{rel}', data) for rel, data in edited.items())
     for zname, files in layouts.items():
         zp = os.path.join(OUT, zname)
         with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -250,7 +290,7 @@ def main():
                 zi.compress_type = zipfile.ZIP_DEFLATED
                 zi.external_attr = 0o644 << 16
                 z.writestr(zi, data)
-        print(f'wrote {zp} ({len(nso)} byte subsdk8, {len(ips)} byte IPS, {len(words)} words)')
+        print(f'wrote {zp}: ' + ', '.join(f'{n} {len(d)}' for n, d in files))
 
 
 if __name__ == '__main__':

@@ -30,7 +30,7 @@ from unicorn.arm64_const import UC_ARM64_REG_X0, UC_ARM64_REG_X30, UC_ARM64_REG_
 import capstone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build import ips_words, SITE, NO_POWER, DIG_UP, BREAK, GATE, CHECK, ROCK_ITEMS, OUT, ROOT
+from build import ips_words, FINGERPRINTS, SITE, NO_POWER, DIG_UP, BREAK, GATE, CHECK, ROCK_ITEMS, OUT, ROOT
 
 LO, HI = 0x21f0000, 0x2200000     # the code around the site and the gaps
 MAIN = 0x8000000                  # where the image is mapped (any page-aligned base; the branches are relative)
@@ -161,17 +161,24 @@ def movz(v, sh=0):
     return 0xd2800000 | (sh // 16 << 21) | (v << 5)
 
 
-def lazy_case(img, elf, k, plt0, slots_init, name):
-    """One run of mr_init over the slot values slots_init(PLT0 address, fake wrapper addresses), then the ticks."""
+def lazy_case(img, elf, k, plt0, slots_init, name, corrupt=None):
+    """One run of mr_init over the slot values slots_init(PLT0 address, fake wrapper addresses), then the ticks.
+    corrupt: a main offset whose byte is changed first (a game update or another mod's patch): mr_init must stay off."""
     base, mod, stubs, fake = 0x80000000, 0x10000000, 0x50000000, 0x60000000
     u = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
     for a, n in ((mod, 0x10000), (stubs, 0x1000), (fake, 0x1000), (STACK, 0x20000), (RET, 0x1000)):
         u.mem_map(a, n)
-    # main: only the pages mr_init touches: PLT0's page with the real code, the check string's page, the GOT's page
-    for off in (plt0 & ~0xfff, k['OFF_CHECKSTR'] & ~0xfff, k['GOT_NPAD0'] & ~0xfff):
+    # main: only the pages mr_init touches: PLT0's page with the real code, the check string's page, the GOT's page,
+    # the pages of the code it fingerprints (real bytes)
+    pages = {plt0 & ~0xfff, k['OFF_CHECKSTR'] & ~0xfff, k['GOT_NPAD0'] & ~0xfff}
+    code_pages = {(o + d) & ~0xfff for o, _ in FINGERPRINTS for d in (0, 19)}
+    for off in sorted(pages | code_pages):
         u.mem_map(base + off, 0x1000)
-    u.mem_write(base + (plt0 & ~0xfff), img[plt0 & ~0xfff:(plt0 & ~0xfff) + 0x1000])
+    for off in sorted(code_pages | {plt0 & ~0xfff}):
+        u.mem_write(base + off, img[off:off + 0x1000])
     u.mem_write(base + k['OFF_CHECKSTR'], img[k['OFF_CHECKSTR']:k['OFF_CHECKSTR'] + 17])
+    if corrupt is not None:
+        u.mem_write(base + corrupt, bytes([img[corrupt] ^ 0xff]))
     for seg in elf.iter_segments():                       # the module, then its relocations
         if seg['p_type'] == 'PT_LOAD':
             u.mem_write(mod + seg['p_vaddr'], seg.data())
@@ -237,6 +244,12 @@ def lazy_case(img, elf, k, plt0, slots_init, name):
         nonlocal fails
         fails += not ok
         print(f'  {what}: {"ok" if ok else "FAIL"}')
+    if corrupt is not None:
+        print(f'{name}: main+{corrupt:#x} changed')
+        chk('mr_init stays off: slots untouched, "game code not as expected" logged',
+            list(struct.unpack('<5Q', bytes(u.mem_read(got, 40)))) == init
+            and any(f'game code not as expected at main+{corrupt - 16:#x}' in l for l in log))
+        return fails
     rd = lambda a: list(struct.unpack('<5Q', bytes(u.mem_read(a, 40))))
     hooks = [sym[f'npad_hook{i}'] for i in range(5)]
     slots = lambda: rd(got)
@@ -288,6 +301,8 @@ def test_lazy(img):
     fails += lazy_case(img, elf, k, plt0, lambda p, f: [p] * 5, 'lazy')
     fails += lazy_case(img, elf, k, plt0, lambda p, f: list(f), 'bound')
     fails += lazy_case(img, elf, k, plt0, lambda p, f: [0] * 5, 'zero')
+    for off, _ in FINGERPRINTS:
+        fails += lazy_case(img, elf, k, plt0, lambda p, f: [p] * 5, 'update guard', corrupt=off + 16)
     return fails
 
 
