@@ -54,7 +54,7 @@ Get the zips from [Releases](https://github.com/catmona/acnh-mods/releases). Eac
 | **Peanuts Native (Android)** | Add `outfit-swap.zip` as a mod for ACNH. | Add `movable-rocks.zip` as a mod for ACNH. Peanuts rebuilds the game's code once. | Add `acnh-memory-fix-peanuts.zip` as a mod for ACNH. |
 | **Switch (Atmosphere)** | Unzip `outfit-swap.zip` to the root of your SD card. | Unzip `movable-rocks.zip` to the root of your SD card. | Unzip `acnh-memory-fix-peanuts.zip` to the root of your SD card. |
 | **Ryujinx** | Right-click the game, Open Mods Directory, unzip `outfit-swap-emulators.zip` there. Clear the PPTC cache if the mod doesn't start. | Right-click the game, Open Mods Directory, unzip `movable-rocks-emulators.zip` there. Clear the PPTC cache once. | No emulator zip yet. |
-| **Eden, yuzu, Citron and the like** | Right-click the game, Open Mod Data Location, unzip `outfit-swap-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `movable-rocks-emulators.zip` there. Tick it under Add-Ons. | No emulator zip yet. |
+| **Eden, Citron, yuzu and the like** | Right-click the game, Open Mod Data Location, unzip `outfit-swap-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `movable-rocks-emulators.zip` there. Tick it under Add-Ons. | No emulator zip yet. |
 
 On Peanuts, long-press ACNH, then go to **Mods & Cheats > Add > A file** and pick the zip. Any code patch makes Peanuts
 build a modded variant of the game, which takes a few minutes the first time.
@@ -63,8 +63,10 @@ The three mods use different exefs slots (`subsdk7` for outfit swap, `subsdk8` f
 each other and next to QoL Enhancements.
 
 **What was tested:** only Peanuts Native, on an AYN Thor. The Switch and emulator steps follow how Atmosphere and the
-emulators load mods (read from their source code), but I haven't run them on a Switch or in an emulator. If one
-doesn't work for you, please open an issue.
+emulators load mods: I read the mod loaders of Atmosphere, Ryujinx, Eden and Citron and they take both the patch
+format and the extra code module these mods use. yuzu and Sudachi share that loader code, but I couldn't read their
+own copies. I haven't run any of them on a Switch or in an emulator, so if one doesn't work for you, please open an
+issue.
 
 ## Peanuts ports
 
