@@ -1,11 +1,15 @@
 """Build the outfit-swap mod for ACNH 3.0.3 (main build ff1d1c05...).
 
-Usage: build.py release <out dir> [--main <decompressed main image>] [--peanuts-tables <dir>] [--no-log] [--debug]
+Usage: build.py release <out dir> [--main <decompressed main image>] [--peanuts-tables <dir>] [--romfs <dir>]
+                        [--no-log] [--debug]
   release  D-pad Down held 1 s (system tick) while the local player stands idle (cWait) wears the first wet suit in the
            pockets, or puts the worn wet suit back in a free pocket slot (with full pockets it stays on). Like wearing
            it from the pockets: the game's own pocket remove/add under the pockets' gate, then its OutfitChange action. The request is only queued, so it is checked on later idle frames:
            if the suit slot has not changed after 2 * the hold time, the pocket change is undone (put-on back in, take-off copy out)
-  --main   the user's own main, decompressed (tools in acnh-qol-peanuts: nso.py). Checks the site and its gaps.
+  --main   the user's own main, decompressed (tools in acnh-qol-peanuts: nso.py). Checks the sites, their gaps and
+           the code fingerprints (FINGERPRINTS).
+  --romfs  the user's own 3.0.3 romfs dump (the folder holding Bcsv/ and Message/): also write outfit-swap-tables.zip
+           (tools/tables.py).
   --peanuts-tables  a folder with main.changed.tsv files (Peanuts' rewritten words) and qol_sites.tsv / qol_bindings.tsv
                     (QoL's patch sites and the run-time bindings its subsdk6 checks, 5 words each) to avoid.
   --debug  device-round build: also log every Details entry and the sorted Redeem list (needs the log)
@@ -18,6 +22,14 @@ Writes <out>/subsdk7, <out>/<build id>.ips and two zips of the same two files (o
   outfit-swap-emulators.zip  one mod folder for an emulator's mods directory (Ryujinx, Eden and the yuzu family)
                                outfit-swap/exefs/subsdk7
                                outfit-swap/exefs/<build id>.ips
+  outfit-swap-tables.zip     (only with --romfs) romfs/Bcsv/ItemParam.bcsv, romfs/Message/String_<lang>.sarc.zs and
+                             Dialog_<lang>.sarc.zs: the user's own tables and messages with the mod's row and labels
+                             added (tools/tables.py), for the ACNH Mod Manager, which merges them with other mods'
+                             files and builds the size table. It is a separate zip because unzipped onto the SD card a
+                             whole table replaces another mod's (Jubbsticks' Additions and ACNH Combined ship
+                             ItemParam.bcsv and String_USen); the install zips carry no tables and the module makes the
+                             same edits in memory when they are missing (Peanuts runs only subsdk + IPS, so there the
+                             module's edits are the ones that count).
 Releases are built with --no-log. The IPS words are our own branches, with one exception (owner, 12-01): each
 hook's gap3 re-runs the hooked function's own first instruction, which the branch at the site displaced (a standard
 prologue, written out below as assembly). Those 8 words are the only game words in the IPS; no other game code is here.
@@ -30,7 +42,7 @@ from modkit import Hook, Module, hook_words, ips32, check_main, mov_imm, addr, z
 
 SET = 'outfit-swap'
 TAG = '[outfit-swap] '
-VERSION = '0.8'
+VERSION = '0.9'
 DEBUG = False                     # --debug: log the Details entries and the sorted list (device rounds)
 WAND = False                      # --wand: the wand-effect test build (route b), never released
 PROFILE = 'release'
@@ -163,6 +175,29 @@ HOOKS = [Hook('Wait', WAIT_UPDATE, 'sub sp, sp, #0xa0', WAIT_GAPS, 'wait'),
 # Details and Label gaps (outfit-swap-14): 12-byte zero padding before a function, no reloc or branch into them, not
 # in movable rocks' IPS or the gap lists of compat-both-mods.md
 
+# The update guard (as movable rocks): a fingerprint (FNV-1a 32 of the first five instruction words, the span the
+# community's Skyline plugins check before hooking, e.g. Rafacasari/additions-patches) of each piece of main the
+# module calls, and of each hooked function after its first word (the IPS rewrites that one). DT_INIT checks them
+# before it sets any slot and stays off on a mismatch, so a game update or another mod's patch there leaves the game
+# as it is. Fingerprints, not the words, so no game code is kept here. --main checks them too. No span holds a word
+# Peanuts rewrites (main.changed.tsv of both packs).
+FINGERPRINTS = (
+    (PLT_NPAD_STYLESET, 0x7a8a1573), (PLT_NPAD_JOYDUAL, 0x585f514f), (PLT_NPAD_FULLKEY, 0x2ea5287b),
+    (PLT_NPAD_HANDHELD, 0x4a25e8bf), (PLT_TICK, 0x9198c9e7), (PLT_TICK_FREQ, 0x1b04cc8f),
+    (PLAYER_SAVE, 0x5eaca8ce), (PLAYER_DATA, 0x5eaca8ce), (POCKET_ADD, 0x1f02d09b), (POCKET_SET, 0xdaecfad6),
+    (REQUEST_ACTION, 0xec583cb0),
+    (WAIT_UPDATE + 4, 0x221d750b), (ITEMPARAM_LOAD + 4, 0xf6f513b8), (SHOP_LIST + 4, 0x9d10fb28),
+    (ITEM_NAME + 4, 0x22491d02), (BUY_DONE + 4, 0x7bda05fd), (GET_DEMO + 4, 0x188f53e9), (DETAILS + 4, 0x1342223a),
+    (LABEL_FIND + 4, 0xb737ccc7),
+)
+
+
+def fnv20(img, o):
+    h = 0x811c9dc5
+    for x in img[o:o + 20]:
+        h = ((h ^ x) * 0x01000193) & 0xffffffff
+    return h
+
 # the module's state, one bss block (x21 in the handler)
 ST_TICK, ST_BTN, ST_DN, ST_PKIND, ST_PITEM, ST_PIDX, ST_PTICK, ST_SIZE = 0x0, 0x8, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40
 #   tick  idle frames seen; bit 0 picks the npad style read this frame
@@ -230,7 +265,9 @@ ret
 
 
 def init(hooks):
-    """DT_INIT: main_base from nnMain, check the IPS words, set the return slots, then the main bss slots."""
+    """DT_INIT: main_base from nnMain, check the code fingerprints and the IPS words, set the return slots, then the
+    main bss slots."""
+    fps = M.s(b''.join(struct.pack('<II', o, h) for o, h in FINGERPRINTS))
     checks = []
     for i, h in enumerate(hooks):
         for off, d in hook_words(h, i):
@@ -250,6 +287,26 @@ stp x19, x20, [sp, #0x10]
 sub x20, x8, x9
 {addr('x9', M.a('main_base'))}
 str x20, [x9]
+{addr('x11', fps)}
+mov x12, #{len(FINGERPRINTS)}
+fpr_next:
+ldp w9, w10, [x11], #8
+add x13, x20, x9
+movz w14, #0x9dc5
+movk w14, #0x811c, lsl #16
+movz w15, #0x193
+movk w15, #0x100, lsl #16
+mov x16, #20
+fpr_byte:
+ldrb w17, [x13], #1
+eor w14, w14, w17
+mul w14, w14, w15
+subs x16, x16, #1
+b.ne fpr_byte
+cmp w14, w10
+b.ne init_fpr_bad
+subs x12, x12, #1
+b.ne fpr_next
 {chr(10).join(checks)}
 {chr(10).join(rets)}
 dmb ish
@@ -260,6 +317,11 @@ b init_end
 init_bad:
 {addr('x0', M.s(TAG + 'main does not match 3.0.3 with this IPS: off'))}
 bl dbg
+b init_end
+init_fpr_bad:
+mov x1, x9
+{addr('x0', M.s(TAG + 'off: game code not as expected at main+'))}
+bl dbg_hex
 init_end:
 ldp x19, x20, [sp, #0x10]
 ldp x29, x30, [sp], #0x20
@@ -359,7 +421,9 @@ def load_handler():
     (NOOK_ID, else the first one) as a copy of the Tool Ring book's row (every byte after the row's first u32, then
     its own id back), and keep its id in `nook` for the other hooks. Field offsets come from the table's own field
     list, by hash, as the game finds them. No such row, no book row, or a field missing: log, `nook` stays 0 (the
-    toggle then works without buying). Runs once per ItemParam load; returns 0 (the post-load runs)."""
+    toggle then works without buying). The guard: when row NOOK_ID already has the book's kind (the tables zip's
+    ItemParam.bcsv, tools/tables.py, won), nothing is copied and `nook` = NOOK_ID. Runs once per ItemParam load;
+    returns 0 (the post-load runs)."""
     return f'''
 h_load:
 stp x29, x30, [sp, #-0x50]!
@@ -426,12 +490,16 @@ mov w15, #{NOOK_ID:#x}
 mov x26, #0
 mov x6, #0
 mov x7, #0
+mov x2, #0
 mov x9, x22
 mov w8, #0
 cbz w20, ld_scanned
 ld_row:
 ldrh w10, [x9, w23, uxtw]
 ldr w12, [x9, w24, uxtw]
+cmp w10, w15
+ccmp w12, w5, #0, eq
+csel x2, x9, x2, eq
 cmp w10, w14
 b.ne ld_cand
 cmp w12, w5
@@ -452,6 +520,7 @@ add w8, w8, #1
 cmp w8, w20
 b.lo ld_row
 ld_scanned:
+cbnz x2, ld_data
 {addr('x0', M.s(TAG + 'nook stop: no Tool Ring book row, toggle unlocked'))}
 cbz x26, ld_log
 cbnz x6, ld_have
@@ -472,6 +541,14 @@ strh w10, [x6, w23, uxtw]
 str x10, [x9]
 mov x1, x10
 {addr('x0', M.s(TAG + 'nook stop: row '))}
+bl dbg_hex
+b ld_end
+ld_data:
+mov w10, w15
+{addr('x9', M.a('nook'))}
+str x10, [x9]
+mov x1, x10
+{addr('x0', M.s(TAG + 'nook stop: from the tables, row '))}
 bl dbg_hex
 b ld_end
 ld_no_table:
@@ -720,7 +797,10 @@ def name_handler():
     the row's label text (DummyFtr_<id>, which has none). obj is the game's message text object (vt 0x493f8b8): reset
     it (vt[0x10], as 0x1b0bb14 does), write the UTF-16 text to [obj+0x18] up to [obj+0x20]-1 chars and a terminator,
     0 to obj+0x28 (as 0x1b0c2f0), and return at once (the function's result is unused by its 95 callers). Note
-    outfit-swap-12-name-buffer.md. First check (every call): `nook`, the Item pointer, its id (8 instructions)."""
+    outfit-swap-12-name-buffer.md. The guard: it runs the function first (through the hook's return slot) and keeps
+    its text when that is not empty (the tables zip's String archive, tools/tables.py, won and has our label).
+    First check (every call): `nook`, the Item pointer, its id (8 instructions)."""
+    ret = M.a(f'ret_{[h.handler for h in HOOKS].index("name")}')
     return f'''
 h_name:
 {addr_ld('x9', M.a('nook'))}
@@ -735,6 +815,18 @@ mov x29, sp
 stp x19, x20, [sp, #0x10]
 mov x19, x0
 ldr x20, [x0]
+ldp x0, x1, [x19]
+ldp x2, x3, [x19, #0x10]
+ldp x4, x5, [x19, #0x20]
+ldp x6, x7, [x19, #0x30]
+ldr x8, [x19, #0x40]
+{addr_ld('x16', ret)}
+blr x16
+str x0, [x19]
+ldr x9, [x20, #0x18]
+cbz x9, na_kept
+ldrh w10, [x9]
+cbnz w10, na_kept
 ldr x8, [x20]
 ldr x8, [x8, #0x10]
 mov x0, x20
@@ -756,7 +848,7 @@ na_term:
 strh wzr, [x9]
 na_done:
 str wzr, [x20, #0x28]
-str xzr, [x19]
+na_kept:
 ldp x19, x20, [sp, #0x10]
 ldp x29, x30, [sp], #0x20
 mov w0, #1
@@ -937,9 +1029,12 @@ ret
 
 def label_handler():
     """h_lbl(regs) at the msbt label lookup (msbt x0, label x1, result x8): for DT_LABEL, {DT_TEXT, its length in
-    chars} into [x8] (as the lookup gives a found label: no terminator counted) and return. Every message lookup in
-    the game passes here: first check, the label's bytes against DT_LABEL up to the first difference."""
+    chars} into [x8] (as the lookup gives a found label: no terminator counted) and return. The guard: it runs the
+    lookup first (through the hook's return slot) and keeps a found text (the tables zip's Dialog archive,
+    tools/tables.py, won). Every message lookup in the game passes here: first check, the label's bytes against
+    DT_LABEL up to the first difference."""
     assert all(0 < ord(c) < 0x10000 for c in DT_TEXT)
+    ret = M.a(f'ret_{[h.handler for h in HOOKS].index("lbl")}')
     return f'''
 h_lbl:
 ldr x9, [x0, #8]
@@ -951,11 +1046,27 @@ ldrb w12, [x10], #1
 cmp w11, w12
 b.ne lb_zero
 cbnz w11, lb_c
-ldr x8, [x0, #0x40]
+stp x29, x30, [sp, #-0x20]!
+mov x29, sp
+str x19, [sp, #0x10]
+mov x19, x0
+ldp x0, x1, [x19]
+ldp x2, x3, [x19, #0x10]
+ldp x4, x5, [x19, #0x20]
+ldp x6, x7, [x19, #0x30]
+ldr x8, [x19, #0x40]
+{addr_ld('x16', ret)}
+blr x16
+ldr x8, [x19, #0x40]
+ldr x9, [x8]
+cbnz x9, lb_found
 {addr('x9', M.s(DT_TEXT.encode('utf-16-le') + bytes(2)))}
 str x9, [x8]
 {mov_imm('x9', len(DT_TEXT))}
 str w9, [x8, #8]
+lb_found:
+ldr x19, [sp, #0x10]
+ldp x29, x30, [sp], #0x20
 mov w0, #1
 ret
 lb_zero:
@@ -1765,8 +1876,10 @@ def main():
     if '--main' in a:
         img = open(a[a.index('--main') + 1], 'rb').read()
         bad = check_main(img, HOOKS, changed, avoid)
+        bad += [f'fingerprint main+{o:#x} is {fnv20(img, o):#010x}, not {h:#010x}' for o, h in FINGERPRINTS
+                if fnv20(img, o) != h]
         if bad: sys.exit('main check failed:\n  ' + '\n  '.join(bad))
-        print(f'main: {len(HOOKS)} sites and {3 * len(HOOKS)} gaps check out')
+        print(f'main: {len(HOOKS)} sites, {3 * len(HOOKS)} gaps and {len(FINGERPRINTS)} fingerprints check out')
     # two passes: the first collects strings and variables, the second has their addresses
     M = Module()
     M.layout(HOOKS)
@@ -1782,6 +1895,12 @@ def main():
     layouts = {f'{SET}.zip': ((f'atmosphere/contents/{TITLE}/exefs/subsdk7', nso),
                               (f'atmosphere/exefs_patches/{SET}/{BUILD_ID}.ips', ips)),
                f'{SET}-emulators.zip': ((f'{SET}/exefs/subsdk7', nso), (f'{SET}/exefs/{BUILD_ID}.ips', ips))}
+    if '--romfs' in a:
+        import tables
+        edited, lines = tables.apply(a[a.index('--romfs') + 1])
+        edited.pop(tables.RSTB, None)       # the Mod Manager builds its own size table
+        layouts[f'{SET}-tables.zip'] = tuple((f'romfs/{rel}', data) for rel, data in edited.items())
+        print('tables: ' + lines[0] + '; ' + lines[-1])
     for zname, files in layouts.items():
         open(os.path.join(out, zname), 'wb').write(zipfile_bytes(list(files)))
     text_used = len(M.text.rstrip(b'\0'))

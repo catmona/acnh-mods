@@ -149,10 +149,12 @@ def main():
         build.ANIM_POST: 'mov x0, #0\n', build.PLT_TICK: ld('x0', TICKW), build.PLT_TICK_FREQ: ld('x0', FREQW),
         build.REQUEST_ACTION: f'{mov_imm("x9", CAP)}\nstr x1, [x9], #8\nmov x10, #0x80\n'
                               'cp:\nldrb w11, [x2], #1\nstrb w11, [x9], #1\nsubs x10, x10, #1\nb.ne cp\n'}
+    jumpw = {}
     for k, (at, body) in enumerate(bodies.items()):
         tgt = STUB + 0x400 * k
         u.mem_write(tgt, asm(body + CLOB, tgt))
-        u.mem_write(MAIN + at, struct.pack('<IIQ', 0x58000050, 0xd61f0200, tgt))
+        jumpw[at] = struct.pack('<IIQ', 0x58000050, 0xd61f0200, tgt)
+        u.mem_write(MAIN + at, jumpw[at])
     calls = []
     rd = lambda a, n: int.from_bytes(u.mem_read(a, n), 'little')
     xr = lambda i: u.reg_read(X(i))
@@ -228,9 +230,24 @@ def main():
     regs0[0] = SCR                  # a "player" whose index byte ([+0x1ee8]) is not a player's
     call(MAIN + s, MAIN + s + 4, regs0)
     print(f'vanilla main+{s:#x}: fell through to site+4 (slot zero)')
-    u.reg_write(UC_ARM64_REG_SP, STACK + 0x80000)
-    u.reg_write(UC_ARM64_REG_X30, RET)
-    u.emu_start(MOD + tags[12], RET, count=2_000_000)
+    def run_init(img):
+        # DT_INIT reads the fingerprinted code: the vanilla words go back for it, then the stand-ins' jumps again (the
+        # jumps have not run yet, so unicorn holds no translation of them)
+        for o, _ in build.FINGERPRINTS: u.mem_write(MAIN + o, bytes(img[o:o + 20]))
+        u.reg_write(UC_ARM64_REG_SP, STACK + 0x80000)
+        u.reg_write(UC_ARM64_REG_X30, RET)
+        u.emu_start(MOD + tags[12], RET, count=2_000_000)
+        for at, w in jumpw.items(): u.mem_write(MAIN + at, w)
+    # the update guard: one byte off in one fingerprinted span (a hooked function after its first word) -> off, no slot
+    bad_at = build.LABEL_FIND + 4
+    img2 = bytearray(mimg); img2[bad_at + 9] ^= 0x10
+    run_init(img2)
+    slots0 = bytes(u.mem_read(MAIN + SLOTS, 8 * len(build.HOOKS)))
+    print('DT_INIT, one changed byte at main+%#x:' % (bad_at + 9), logs[-1] if logs else None)
+    assert slots0 == bytes(len(slots0)), 'a fingerprint mismatch must leave every slot zero'
+    assert not logs or logs[-1] == build.TAG + f'off: game code not as expected at main+{bad_at:08x}', logs
+    logs.clear()
+    run_init(mimg)
     print('DT_INIT log:', logs[-1] if logs else None)
     global LOGGED
     LOGGED = bool(logs)                             # a --no-log build has no svc at all
@@ -591,8 +608,10 @@ def hook_tests(u, env, calls, logs, count):
     st = {'fell': False}
     idle_regs = {}
 
+    own = {MAIN + site[n] + 4 for n in ('List', 'Name', 'Label')}
+
     def stop(uc, a, sz, ud):
-        if a == MAIN + site['List'] + 4 and MOD <= uc.reg_read(X(30)) < MOD + 0x100000: return   # h_list's own call
+        if a in own and MOD <= uc.reg_read(X(30)) < MOD + 0x100000: return   # a handler's own call of the function
         st['fell'] = True; uc.emu_stop()
     for n in ('Load', 'List', 'Name', 'Buy', 'Demo', 'Details', 'Label'):
         u.hook_add(UC_HOOK_CODE, stop, None, MAIN + site[n] + 4, MAIN + site[n] + 4)
@@ -696,6 +715,13 @@ def hook_tests(u, env, calls, logs, count):
         assert rows_of(base, len(rows)) == expect(rows, 6), f'ext {ext}: the target row is not the template with its own id'
         assert var('nook') == build.NOOK_ID and said(TAG + 'nook stop: row 0000043d'), logs
         print(f'load (a) ext {ext}: row 6 retyped, nook {var("nook"):#x}, {n} instructions')
+    rows = rowset(); rows[6] = row(0x1006, build.NOOK_ID, BK, ROUTE_X)     # (a2) the tables zip's row won: kept
+    base, n = load(rows)
+    assert rows_of(base, 8) == rows and var('nook') == build.NOOK_ID, 'the tables row must be kept as it is'
+    assert said(TAG + 'nook stop: from the tables, row 0000043d'), logs
+    rows[3] = row(0x1003, build.TOOLRING_ID, DF, ROUTE_X); base, _ = load(rows)   # no template needed for it
+    assert rows_of(base, 8) == rows and var('nook') == build.NOOK_ID and said(TAG + 'nook stop: from the tables, row 0000043d'), logs
+    print(f'load (a2): row 0x43d already the book (tables zip): kept, nook {var("nook"):#x}, {n} instructions')
     rows = rowset(target=False); base, n = load(rows)                       # (b) the first free row
     assert rows_of(base, 8) == expect(rows, 1) and var('nook') == 0x500 and said(TAG + 'nook stop: row 00000500'), logs
     print('load (b): row 1 used, nook 0x500')
@@ -797,6 +823,21 @@ def hook_tests(u, env, calls, logs, count):
     # ---- h_name ----------------------------------------------------------------------------------------------------
     OBJ, VT, BUF, ITEM = NK + 0x31000, NK + 0x31100, NK + 0x32000, NK + 0x38000
     q(OBJ, VT); q(VT + 0x10, VT10); q(OBJ + 0x18, BUF)
+    # h_name runs GetItemName first (through the return slot, ending at site+4): a code hook there stands in for its
+    # body when the caller is the module. It writes the row's label text into the buffer: none ('': the String
+    # archive lacks our label, the terminator only) or the tables' name, and returns NAME_RET.
+    NAME_RET, DATA_NAME = 0x5a5a, 'Swim Suit Swap (tables)'
+    nm = {'text': ''}
+
+    def gin(uc, a, sz, ud):
+        if not MOD <= uc.reg_read(X(30)) < MOD + 0x100000: return
+        calls.append(('gin', uc.reg_read(X(0)), uc.reg_read(X(1)), uc.reg_read(X(2))))
+        b = rd(OBJ + 0x18, 8)
+        if b: uc.mem_write(b, nm['text'].encode('utf-16-le') + bytes(2))
+        uc.reg_write(X(0), NAME_RET)
+        uc.reg_write(UC_ARM64_REG_SP, uc.reg_read(UC_ARM64_REG_SP) + 0x40)  # undo the displaced stp x29, x30, [sp, #-0x40]!
+        uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(X(30)))
+    u.hook_add(UC_HOOK_CODE, gin, None, MAIN + site['Name'] + 4, MAIN + site['Name'] + 4)
 
     def name(cap, itemid, nook=NOOK, item_ptr=ITEM):
         u.mem_write(BUF, b'\xaa' * 0x100); q(OBJ + 0x20, cap, 4); q(OBJ + 0x28, 0xffffffff, 4)
@@ -807,12 +848,23 @@ def hook_tests(u, env, calls, logs, count):
     for cap in (0x80, 5, 1, 0):
         fell, x0, n = name(cap, NOOK)
         text = build.NOOK_NAME[:max(cap - 1, 0)]
-        want = (text.encode('utf-16-le') + bytes(2)) if cap >= 1 else b''
+        want = (text.encode('utf-16-le') + bytes(2)) if cap >= 1 else bytes(2)     # cap 0: the function's terminator
         buf = bytes(u.mem_read(BUF, 0x100))
-        assert not fell and x0 == 0 and [c for c in calls if c[0] == 'vt10'] == [('vt10', OBJ)], (cap, fell, calls)
+        assert not fell and x0 == NAME_RET, (cap, fell, hex(x0))
+        assert [c for c in calls if c[0] in ('vt10', 'gin')] == [('gin', OBJ, ITEM, 0x77), ('vt10', OBJ)], (cap, calls)
         assert buf[:len(want)] == want and buf[len(want):] == b'\xaa' * (0x100 - len(want)), (cap, buf[:40])
         assert rd(OBJ + 0x28, 4) == 0 and not logs, cap
     print(f'name: {build.NOOK_NAME!r} written (cap 0x80), cut to 4 chars (cap 5), terminator only (cap 1), nothing (cap 0)')
+    nm['text'] = DATA_NAME                                                  # the tables' String archive won: kept
+    fell, x0, n_data = name(0x80, NOOK)
+    want = DATA_NAME.encode('utf-16-le') + bytes(2)
+    assert not fell and x0 == NAME_RET and [c for c in calls if c[0] in ('vt10', 'gin')] == [('gin', OBJ, ITEM, 0x77)], calls
+    assert bytes(u.mem_read(BUF, len(want))) == want and rd(OBJ + 0x28, 4) == 0xffffffff and not logs
+    nm['text'] = ''
+    q(OBJ + 0x18, 0); fell, x0, _ = name(0x80, NOOK)                        # no buffer: nothing written
+    assert not fell and x0 == NAME_RET and not [c for c in calls if c[0] == 'vt10'] and rd(OBJ + 0x28, 4) == 0xffffffff
+    q(OBJ + 0x18, BUF)
+    print(f"name: the tables' name kept (no reset, no write), no buffer: untouched; {n_data} instructions")
     for what, kw in (('other id', dict(itemid=NOOK + 1)), ('nook 0', dict(itemid=NOOK, nook=0)),
                      ('null Item*', dict(itemid=NOOK, item_ptr=0))):
         fell, x0, n = name(0x80, **kw)
@@ -920,6 +972,18 @@ def hook_tests(u, env, calls, logs, count):
     # ---- h_lbl -----------------------------------------------------------------------------------------------------
     KEY, MSBT, RES = NK + 0x86000, NK + 0x88000, NK + 0x87000
     q(MSBT, NK + 0x89000)
+    # h_lbl runs the lookup first (through the return slot, ending at site+4; the displaced ldr x10, [x0] moves no
+    # sp): a code hook there stands in for it when the caller is the module. It writes lk['res'] to [x8]: a miss
+    # {0, 0}, the lookup's error {0, -1}, or a found text {FOUND, 5} (the tables' Dialog archive won).
+    FOUND = NK + 0x8a000
+    lk = {'res': (0, 0)}
+
+    def look(uc, a, sz, ud):
+        if not MOD <= uc.reg_read(X(30)) < MOD + 0x100000: return
+        calls.append(('look', uc.reg_read(X(0)), uc.reg_read(X(1)), uc.reg_read(X(8))))
+        uc.mem_write(uc.reg_read(X(8)), struct.pack('<QI', lk['res'][0], lk['res'][1] & 0xffffffff))
+        uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(X(30)))
+    u.hook_add(UC_HOOK_CODE, look, None, MAIN + site['Label'] + 4, MAIN + site['Label'] + 4)
 
     def lbl(label):
         if label is not None: u.mem_write(KEY, label + b'\0')
@@ -936,6 +1000,13 @@ def hook_tests(u, env, calls, logs, count):
     assert not fell and x0 == MSBT and tl == len(build.DT_TEXT) and rd(RES + 12, 4) == 0xaaaaaaaa, (fell, hex(x0), tl)
     got = bytes(u.mem_read(tp, 2 * tl + 2)).decode('utf-16-le')
     assert got == build.DT_TEXT + '\0' and MOD <= tp < MOD + 0x100000 and not logs, got
+    assert [c for c in calls if c[0] == 'look'] == [('look', MSBT, KEY, RES)], calls
+    lk['res'] = (0, -1); fell, x0, _ = lbl(build.DT_LABEL.encode())          # the lookup's error: ours too
+    assert not fell and x0 == MSBT and rd(RES, 8) == tp and rd(RES + 8, 4) == len(build.DT_TEXT)
+    lk['res'] = (FOUND, 5); fell, x0, n_found = lbl(build.DT_LABEL.encode())  # found in the loaded data: kept
+    assert not fell and x0 == MSBT and rd(RES, 8) == FOUND and rd(RES + 8, 4) == 5 and not logs
+    lk['res'] = (0, 0)
+    print(f"label: a miss or an error -> DT_TEXT; found in the tables' Dialog archive -> kept ({n_found} instructions)")
     print(f'label: {build.DT_LABEL!r} -> {tl} chars of DT_TEXT (terminated), {n} instructions; '
           f'other labels, prefixes, null: fell through ({n_lbl} instructions idle)')
 
