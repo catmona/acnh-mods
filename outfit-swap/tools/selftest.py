@@ -28,7 +28,8 @@ STY_HH = SCR + 0x3fd8               # the style set GetNpadStyleSet reports for 
 RECP = SCR + 0x3fd0                 # what the player save getter returns
 PDP = SCR + 0x3fc8                  # what the player data getter returns
 ADD_RET, SET_RET, LOCK_RET = SCR + 0x3fc0, SCR + 0x3fb8, SCR + 0x3fb0    # what the pocket add / set and the lock return
-TICKW, FREQW = SCR + 0x3fa8, SCR + 0x3fa0    # what GetSystemTick / GetSystemTickFrequency return
+TICKW, FREQW = SCR + 0x3fa8, SCR + 0x3fa0
+ADD_SLOT = SCR + 0x3f98                        # the slot the pocket add reports (written through its u32* slot)    # what GetSystemTick / GetSystemTickFrequency return
 FREQ = 19_200_000                   # the Switch's system tick rate
 FPS = [30]                          # frames per second: each cWait frame moves the fake tick on by FREQ / FPS
 PD = 0x7400000000                   # the fake player data: holder at PD + HOLDER, pockets at PD + 0x1000
@@ -144,7 +145,7 @@ def main():
         build.PLT_NPAD_STYLESET: f'ldr w9, [x0]\ncbz w9, id0\n{ld("x0", STY_HH)}b sty\nid0:\n{ld("x0", STY_0)}sty:\n',
         build.PLT_NPAD_JOYDUAL: npad(BTNS_JD), build.PLT_NPAD_FULLKEY: npad(BTNS),
         build.PLT_NPAD_HANDHELD: npad(BTNS_HH), build.PLAYER_SAVE: ld('x0', RECP),
-        build.PLAYER_DATA: ld('x0', PDP), build.POCKET_ADD: ld('x0', ADD_RET), build.POCKET_SET: ld('x0', SET_RET),
+        build.PLAYER_DATA: ld('x0', PDP), build.POCKET_ADD: ld('x9', ADD_SLOT) + 'str w9, [x3]\n' + ld('x0', ADD_RET), build.POCKET_SET: ld('x0', SET_RET),
         build.ANIM_POST: 'mov x0, #0\n', build.PLT_TICK: ld('x0', TICKW), build.PLT_TICK_FREQ: ld('x0', FREQW),
         build.REQUEST_ACTION: f'{mov_imm("x9", CAP)}\nstr x1, [x9], #8\nmov x10, #0x80\n'
                               'cp:\nldrb w11, [x2], #1\nstrb w11, [x9], #1\nsubs x10, x10, #1\nb.ne cp\n'}
@@ -192,7 +193,7 @@ def main():
     u.mem_write(PD + 0x4000 + 8, struct.pack('<Q', 1))
     u.mem_write(PD + 0x4000 + build.H_POCKETS, struct.pack('<QQ', PD, 0x5000))
     u.mem_write(MAIN + build.SAVE_ROOT, struct.pack('<Q', SAVE_ROOT_VAL))
-    for a, v in ((PDP, PD), (ADD_RET, 1), (SET_RET, 1), (LOCK_RET, 1), (TICKW, 10**12), (FREQW, FREQ)):
+    for a, v in ((PDP, PD), (ADD_RET, 1), (ADD_SLOT, 0xffffffff), (SET_RET, 1), (LOCK_RET, 1), (TICKW, 10**12), (FREQW, FREQ)):
         u.mem_write(a, struct.pack('<Q', v))
     u.mem_write(STY_0, struct.pack('<Q', 1 << build.STYLE_FULLKEY))
     u.mem_write(STY_HH, struct.pack('<Q', 1 << build.STYLE_HANDHELD))
@@ -330,8 +331,16 @@ def wait_frames(u, call, logs, count, kept, CAP, calls, env):
         """The log lines, the wand test build's own `wand:` lines left out."""
         return [l for l in logs if not l.startswith(build.TAG + 'wand:')] == (list(lines) if LOGGED else [])
 
-    def run(n, **kw):
-        """n frames; returns [(frame, skipped)] for frames that logged or skipped vanilla."""
+    def pend(v=None):
+        """The pending request's kind (0 none, 1 put on, 2 take off); with v, set it."""
+        a = MOD + env.M.a('st') + build.ST_PKIND
+        if v is not None: u.mem_write(a, struct.pack('<Q', v))
+        return env.rd(a, 8)
+
+    def run(n, keep=False, **kw):
+        """n frames; returns [(frame, skipped)] for frames that logged or skipped vanilla. A request still pending from
+        an earlier run is dropped first, unless keep."""
+        if not keep: pend(0)
         logs.clear(); calls.clear(); u.mem_write(CAP, b'\0' * 0x88); fired = []
         for f in range(1, n + 1):
             k = len(logs)
@@ -494,6 +503,61 @@ def wait_frames(u, call, logs, count, kept, CAP, calls, env):
     env.flag(0); env.setvar('nook', 0); suit(E); f = hold(); r = req(); print('no nook row: fired', f, logs)
     assert fired_once(f) and said(build.TAG + 'on') and r[1] == [(WSI, build.SUIT_SLOT)] and 'lock' in names()
     suit(E); btn(); run(2)
+    # S5, the check after the request (the stand-ins do not change the suit slot or the pockets: each case does what
+    # the game would). Pocket 1 holds 20, so POCKET_SET's index is POCKET_ADD's slot in pocket 1
+    DUE = build.HOLD_MS * 2 * FPS[0] // 1000 + 4                       # frames past 2 * HOLD_MS
+    P1 = (OTHER, OTHER, WSI)
+    pockets(p1=P1); suit(E); f = hold(); assert fired_once(f) and pend() == 1
+    suit(WSI); run(1, keep=True)                                       # put on applied: the slot holds the item
+    assert pend() == 0 and not calls and not logs, (pend(), calls, logs)
+    btn(); run(DUE, keep=True); assert not calls and not logs
+    pockets(p1=P1); suit(E); f = hold(); assert fired_once(f) and pend() == 1
+    pockets(p1=(OTHER, OTHER, E))                                      # what the game's set did
+    btn(); run(8, keep=True)                                           # put on, not yet due: nothing called
+    assert pend() == 1 and not calls and not logs, (pend(), calls, logs)
+    btn(build.BTN_DOWN); f = run(H + 5, keep=True); r = req()          # a hold while pending does nothing
+    assert not f and r[0] == 0 and not calls and not logs and pend() == 1, (f, calls, logs)
+    btn(); run(DUE, keep=True)                                         # put on dropped: past 2 * HOLD_MS
+    print('put on dropped:', names(), logs)
+    assert names() == ['pd', 'lock', 'note', 'set', 'unlock'] and calls[3] == ('set', R, 2, WSI, 0), calls
+    assert said(build.TAG + 'put-on did not happen, suit back in the pockets') and pend() == 0
+    run(DUE, keep=True); assert not calls and not logs                 # once only
+    pockets(p1=P1); suit(E); hold(); pockets(p1=(OTHER, OTHER, OTHER))    # the emptied slot taken meanwhile: the add
+    btn(); run(DUE, keep=True)
+    assert names() == ['pd', 'lock', 'note', 'add', 'unlock'] and calls[3] == ('add', R, WSI, 0xff, 0xffffffff, 0), calls
+    assert said(build.TAG + 'put-on did not happen, suit back in the pockets')
+    pockets(p1=P1); suit(E); hold(); pockets(p1=(OTHER, OTHER, OTHER)); q(ADD_RET, 0)
+    btn(); run(DUE, keep=True); q(ADD_RET, 1)
+    assert said(build.TAG + 'put-on did not happen, pockets full') and names()[-1] == 'unlock' and pend() == 0
+    # take off applied: the slot is empty
+    pockets(p1=(OTHER, OTHER, E)); suit(WSI); f = hold(); assert fired_once(f) and pend() == 2
+    suit(E); run(1, keep=True)
+    assert pend() == 0 and not calls and not logs, (pend(), calls, logs)
+    # take off dropped: the slot still holds the suit; POCKET_ADD reported slot 22 (pocket 2 slot 2), pocket 1 holds 5
+    # (POCKET_SET's index is 5 + 2 = 7)
+    q(ADD_SLOT, 22); pockets(p1=(OTHER,) * 5, n1=5, p2=(OTHER, OTHER)); suit(WSI); f = hold(); assert pend() == 2
+    pockets(p1=(OTHER,) * 5, n1=5, p2=(OTHER, OTHER, WSI))               # what the game's add did
+    btn(); run(8, keep=True); assert pend() == 2 and not calls and not logs      # not yet due
+    run(DUE, keep=True)
+    print('take off dropped:', names(), logs)
+    assert names() == ['pd', 'lock', 'note', 'set', 'unlock'] and calls[3] == ('set', R, 7, E, 0), calls
+    assert said(build.TAG + 'take-off did not happen, pocket copy removed') and pend() == 0
+    # the reported slot no longer holds the Item (a stale slot): the first exact u64 match
+    q(ADD_SLOT, 3); pockets(p1=(OTHER,) * 5, n1=5, p2=(OTHER, OTHER)); suit(WSI); hold()
+    pockets(p1=(OTHER, OTHER, 0x1_0000_332c, 0x1_0000_332c, WSI), n1=5, p2=(OTHER, OTHER))   # slot 3: another variant
+    btn(); run(DUE, keep=True)
+    assert calls[3] == ('set', R, 4, E, 0), calls
+    q(ADD_SLOT, 0xffffffff); pockets(p1=(OTHER,) * 5, n1=5, p2=(OTHER, OTHER)); suit(WSI); hold()
+    pockets(p1=(OTHER, OTHER, 0x1_0000_332c, OTHER, OTHER), n1=5, p2=(OTHER, WSI))     # no slot: a scan
+    btn(); run(DUE, keep=True)
+    assert calls[3] == ('set', R, 6, E, 0) and pend() == 0, calls
+    pockets(p1=(OTHER,) * 5, n1=5, p2=(OTHER, OTHER)); suit(WSI); hold(); btn(); run(DUE, keep=True)    # no copy left
+    assert names() == ['pd'] and not logs and pend() == 0, (calls, logs)
+    # pending survives leaving cWait (a paused or remote frame) and is checked on the next local frame
+    pockets(p1=P1); suit(E); hold(); suit(WSI); run(3, keep=True, idx=1); run(3, keep=True, paused=1)
+    assert pend() == 1; run(1, keep=True); assert pend() == 0
+    print('S5 checks (applied, dropped, not yet due) pass')
+    suit(E); pockets(p1=P1); btn(); run(2)
     # instruction counts: the idle frame (no hold), from the site's first word to site+4, the stand-ins not counted;
     # and the frame that puts the suit on
     suit(E); btn(); run(2)

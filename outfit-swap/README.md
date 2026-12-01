@@ -65,7 +65,12 @@ free slot. Then it requests action `0x26` (OutfitChange) with one `{item, slot}`
 uses. Slot 4 is the suit slot; an empty item is `0xfffe`. On that frame the vanilla update is skipped, so nothing else
 asks for an action over it.
 
-The cost per idle frame is about 92 instructions of the mod's own (counted by the selftest; 0.3 took 129 and two
+The request is only queued, so the mod keeps what it asked for and checks it on the next idle frames: when the suit slot
+shows the change it is done. If it has not after 2 seconds (the request was dropped), the mod undoes its pocket change
+under the lock (a put-on puts the suit back in the pockets, a take-off removes the extra pocket copy) and logs it; until
+then a new hold does nothing.
+
+The cost per idle frame is about 94 instructions of the mod's own (counted by the selftest; 0.3 took 129 and two
 controller reads); the frame that puts the suit on takes about 345. Every main offset the mod uses is named in one
 table in `tools/build.py`, each with where it was found.
 
@@ -97,17 +102,22 @@ Seven more hooks, each at a function's first instruction:
   it off." Any other label costs about 38 instructions there.
 
 If the table has no free row or no Tool Ring book row, the mod logs it and leaves the swap unlocked, and the other
-six hooks do nothing. The flag is saved with the player, so the unlock survives restarts.
+six hooks do nothing. The flag is saved with the player, so the unlock survives restarts. A save played without the
+mod ignores it: 3.0.3 reads player flags only by name, and no name maps to slot 975 (main has no `0x3cf` immediate,
+and only the whole-array fills at save init touch that slot).
 
 ### Log
 
 The log has only events: `[outfit-swap] 0.8: on` at start, `nook stop: row <id>` at load, `nook stop: listed at
 <index>` when the entry's place in the list changes, `nook stop: bought, left out of the list` once after the
 purchase, `nook stop: details` per Details press, `nook stop: bought`, `nook stop: get demo skipped`, then per hold `locked: buy it at the Nook Stop`, `on`, `off`,
-`no wet suit in the pockets`, `pockets full, left on`, `not a wet suit, left on` or `pockets refused the change`.
+`no wet suit in the pockets`, `pockets full, left on`, `not a wet suit, left on` or `pockets refused the change`, and
+2 seconds after a request that did not happen `put-on did not happen, suit back in the pockets` (or `..., pockets
+full`) or `take-off did not happen, pocket copy removed`.
 
 The IPS patch writes one branch at each of the eight hook sites and two small trampolines per hook in unused padding;
-`subsdk7` holds the code. Every site avoids the words Peanuts rewrites and the ones QoL Enhancements patches or checks at run time.
+`subsdk7` holds the code. Each trampoline re-runs the hooked function's own first instruction, which the branch
+replaced; those eight words are the only game words in the IPS. Every site avoids the words Peanuts rewrites and the ones QoL Enhancements patches or checks at run time.
 
 ## Tested
 

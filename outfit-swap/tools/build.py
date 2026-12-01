@@ -3,7 +3,8 @@
 Usage: build.py release <out dir> [--main <decompressed main image>] [--peanuts-tables <dir>] [--no-log] [--debug]
   release  D-pad Down held 1 s (system tick) while the local player stands idle (cWait) wears the first wet suit in the
            pockets, or puts the worn wet suit back in a free pocket slot (with full pockets it stays on). Like wearing
-           it from the pockets: the game's own pocket remove/add under the pockets' gate, then its OutfitChange action
+           it from the pockets: the game's own pocket remove/add under the pockets' gate, then its OutfitChange action. The request is only queued, so it is checked on later idle frames:
+           if the suit slot has not changed after 2 * the hold time, the pocket change is undone (put-on back in, take-off copy out)
   --main   the user's own main, decompressed (tools in acnh-qol-peanuts: nso.py). Checks the site and its gaps.
   --peanuts-tables  a folder with main.changed.tsv files (Peanuts' rewritten words) and qol_sites.tsv / qol_bindings.tsv
                     (QoL's patch sites and the run-time bindings its subsdk6 checks, 5 words each) to avoid.
@@ -17,8 +18,9 @@ Writes <out>/subsdk7, <out>/<build id>.ips and two zips of the same two files (o
   outfit-swap-emulators.zip  one mod folder for an emulator's mods directory (Ryujinx, Eden and the yuzu family)
                                outfit-swap/exefs/subsdk7
                                outfit-swap/exefs/<build id>.ips
-Releases are built with --no-log. Nothing here holds game code: the IPS words are our branches
-plus the hooked function's first instruction (a standard prologue, written out below as assembly).
+Releases are built with --no-log. The IPS words are our own branches, with one exception (owner, 12-01): each
+hook's gap3 re-runs the hooked function's own first instruction, which the branch at the site displaced (a standard
+prologue, written out below as assembly). Those 8 words are the only game words in the IPS; no other game code is here.
 
 The probe profile of the RE rounds (logging OutfitChange, WearItem, the tool ring and change-state) was dropped after
 0.3; it is in git at ba2e2a8 (tools/build.py, PROBE_HOOKS)."""
@@ -162,12 +164,15 @@ HOOKS = [Hook('Wait', WAIT_UPDATE, 'sub sp, sp, #0xa0', WAIT_GAPS, 'wait'),
 # in movable rocks' IPS or the gap lists of compat-both-mods.md
 
 # the module's state, one bss block (x21 in the handler)
-ST_TICK, ST_BTN, ST_DN, ST_SIZE = 0x0, 0x8, 0x18, 0x20
+ST_TICK, ST_BTN, ST_DN, ST_PKIND, ST_PITEM, ST_PIDX, ST_PTICK, ST_SIZE = 0x0, 0x8, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40
 #   tick  idle frames seen; bit 0 picks the npad style read this frame
 #   btn   the last buttons of each npad: [0] npad 0 (JoyDual or full key), [1] npad 0x20 (handheld); 0 when the
 #         npad has no style the mod reads
 #   dn    the tick of the hold's first fresh Down read (0 is kept as 1); -1 once the hold fired; 0 once neither
 #         style shows Down
+#   pkind 0 none, 1 a put-on was requested, 2 a take-off was requested (the check of the request, see wait_handler)
+#   pitem the Item (u64) put on or taken off; pidx put on: POCKET_SET's index of the emptied slot; take off: the slot
+#         POCKET_ADD reported; ptick GetSystemTick at the request
 
 # the handler's frame (0x130 bytes)
 F_X23 = 0x30                      # 0x00 fp/lr, 0x10 x19/x20, 0x20 x21/x22, 0x30 x23/x24, 0x40 x25/x26
@@ -175,6 +180,7 @@ F_NPAD_ID = 0x50                  # u32
 F_INDEX = 0x54                    # u8 player index, as PLAYER_DATA and PLAYER_SAVE take it
 F_PAGE = 0x55                     # u8 POCKET_ADD's page (in 0xff)
 F_SLOT = 0x58                     # u32 POCKET_ADD's slot (in -1)
+F_PIDX = 0x5c                     # u32 the pocket index a put-on emptied
 F_NPAD = 0x60                     # the npad state (0x28 bytes)
 F_ITEM = 0x88                     # the Item POCKET_ADD / POCKET_SET take
 F_DATA = 0xb0                     # the action data (0x7a bytes)
@@ -1204,6 +1210,36 @@ ret
 '''
 
 
+def pocket_at():
+    """pocket_at(R, w1 = index) -> x0 = &the Item at POCKET_SET's slot index (pocket 1 below its count capped at 20,
+    then pocket 2), or 0. A leaf: reads only."""
+    assert P2_ITEMS == 0
+    return f'''
+pocket_at:
+ldr w9, [x0, #{P1_COUNT:#x}]
+mov w10, #{POCKET_MAX}
+cmp w9, w10
+csel w9, w9, w10, lo
+cmp w1, w9
+b.hs pa_two
+add x0, x0, #{P1_ITEMS:#x}
+add x0, x0, w1, uxtw #3
+ret
+pa_two:
+sub w1, w1, w9
+ldr w9, [x0, #{P2_COUNT:#x}]
+cmp w9, w10
+csel w9, w9, w10, lo
+cmp w1, w9
+b.hs pa_none
+add x0, x0, w1, uxtw #3
+ret
+pa_none:
+mov x0, #0
+ret
+'''
+
+
 def gate():
     """gate_lock(h) -> w0 = locked: the lock [g+0x10] (vt0), then the notify [g+0x20] (vt[4]) with
     &{[h+0x78], [h+0x80], 0x17c}; no gate g, no calls. gate_unlock(h, locked): the unlock [g+0x18] (vt0) only if locked
@@ -1277,7 +1313,14 @@ def wait_handler():
       the game keeps the clothes under it (round 5) (log `off`). Full pockets: it stays on (`pockets full, left on`)
     - anything else in the suit slot: nothing (`not a wet suit, left on`)
     The pockets change first, then the action, the order of the pocket screen and the dresser (RequestAction
-    0x2272704 never refuses an id below 0x149: it returns `id < 0x149` and queues the change)."""
+    0x2272704 never refuses an id below 0x149: it returns `id < 0x149` and queues the change).
+
+    The request is only queued, so after it the state kept in st (pkind, pitem, pidx, ptick) says what is pending.
+    From the next local-player frame the suit slot is read: a put-on is done when it holds the item, a take-off when
+    it is empty (pending cleared). Otherwise nothing starts (no new hold) until 2 * HOLD_MS after the request; then,
+    under the gate, a put-on that did not happen puts the suit back in the pockets (POCKET_SET into the emptied slot
+    if it is still empty, else POCKET_ADD) and a take-off that did not happen removes one pocket copy of the exact
+    u64 Item (the slot POCKET_ADD reported, mapped to POCKET_SET's index, else the first match), each logged once."""
     return f'''
 h_wait:
 mov w9, #{PL_INDEX:#x}
@@ -1301,6 +1344,9 @@ mov x19, x0
 mov x20, x11
 strb w10, [sp, #{F_INDEX:#x}]
 {addr('x21', M.a('st'))}
+ldr x9, [x21, #{ST_PKIND:#x}]
+cbnz x9, wt_pend
+wt_idle:
 ldr x9, [x21, #{ST_TICK:#x}]
 add x9, x9, #1
 str x9, [x21, #{ST_TICK:#x}]
@@ -1408,6 +1454,7 @@ b.ne wt_off
 bl find_suit
 tbnz w0, #31, wt_none
 mov w22, w0
+str w22, [sp, #{F_PIDX:#x}]
 mov x26, x1
 mov x9, #{EMPTY:#x}
 str x9, [sp, #{F_ITEM:#x}]
@@ -1481,6 +1528,24 @@ mov w1, #{ACT_OUTFIT:#x}
 mov x2, x12
 {main_fn('x9', REQUEST_ACTION)}
 blr x9
+{main_fn('x9', PLT_TICK)}
+blr x9
+str x0, [x21, #{ST_PTICK:#x}]
+mov x9, #{EMPTY:#x}
+cmp x26, x9
+b.eq wt_rec_off
+mov x10, #1
+str x26, [x21, #{ST_PITEM:#x}]
+ldr w11, [sp, #{F_PIDX:#x}]
+b wt_rec_end
+wt_rec_off:
+mov x10, #2
+ldr x9, [sp, #{F_ITEM:#x}]
+str x9, [x21, #{ST_PITEM:#x}]
+ldr w11, [sp, #{F_SLOT:#x}]
+wt_rec_end:
+str x11, [x21, #{ST_PIDX:#x}]
+str x10, [x21, #{ST_PKIND:#x}]
 {f"""mov x9, #{EMPTY:#x}
 cmp x26, x9
 b.eq wt_no_fx
@@ -1502,6 +1567,156 @@ ldp x21, x22, [sp, #0x20]
 ldp x19, x20, [sp, #0x10]
 ldp x29, x30, [sp], #{FRAME:#x}
 ret
+wt_pend:
+mov x0, x20
+add x1, sp, #{F_INDEX:#x}
+bl suit_slot
+cbz x0, wt_done
+ldr x23, [x0]
+ldr x26, [x21, #{ST_PITEM:#x}]
+ldr x9, [x21, #{ST_PKIND:#x}]
+and w10, w23, #0xffff
+cmp x9, #1
+b.ne wp_off
+and w11, w26, #0xffff
+cmp w10, w11
+b.eq wp_clear
+b wp_due
+wp_off:
+mov w11, #{EMPTY:#x}
+cmp w10, w11
+b.ne wp_due
+wp_clear:
+str xzr, [x21, #{ST_PKIND:#x}]
+b wt_idle
+wp_due:
+{main_fn('x9', PLT_TICK)}
+blr x9
+ldr x9, [x21, #{ST_PTICK:#x}]
+sub x25, x0, x9
+{main_fn('x9', PLT_TICK_FREQ)}
+blr x9
+mov x9, #{2 * HOLD_MS}
+mul x0, x0, x9
+mov x9, #1000
+udiv x0, x0, x9
+cmp x25, x0
+b.lo wt_done
+ldr x22, [x21, #{ST_PIDX:#x}]
+ldr x23, [x21, #{ST_PKIND:#x}]
+str xzr, [x21, #{ST_PKIND:#x}]
+str x26, [sp, #{F_ITEM:#x}]
+{main_fn('x9', SAVE_ROOT)}
+ldr x0, [x9]
+add x1, sp, #{F_INDEX:#x}
+mov w2, #1
+{main_fn('x9', PLAYER_DATA)}
+blr x9
+cbz x0, wt_done
+{mov_imm('x9', HOLDER)}
+add x24, x0, x9
+ldr x9, [x24, #8]
+cbnz x9, wp_holder
+{main_fn('x9', GLOBAL_HOLDER)}
+ldr x9, [x9]
+cbz x9, wt_done
+ldr x24, [x9, #0x20]
+cbz x24, wt_done
+wp_holder:
+{pockets_r('x0', 'x24')}
+cmp x0, #0x10, lsl #12
+b.lo wt_done
+cmp x23, #1
+b.ne wp_take
+mov x0, x24
+bl gate_lock
+mov w25, w0
+{pockets_r('x0', 'x24')}
+mov w1, w22
+bl pocket_at
+cbz x0, wp_add
+ldrh w9, [x0]
+mov w10, #{EMPTY:#x}
+cmp w9, w10
+b.ne wp_add
+{pockets_r('x0', 'x24')}
+mov w1, w22
+add x2, sp, #{F_ITEM:#x}
+mov x3, #0
+{main_fn('x9', POCKET_SET)}
+blr x9
+tbz w0, #0, wp_add
+mov w22, #1
+b wp_put_end
+wp_add:
+mov w9, #0xff
+strb w9, [sp, #{F_PAGE:#x}]
+mov w9, #-1
+str w9, [sp, #{F_SLOT:#x}]
+{pockets_r('x0', 'x24')}
+add x1, sp, #{F_ITEM:#x}
+add x2, sp, #{F_PAGE:#x}
+add x3, sp, #{F_SLOT:#x}
+mov x4, #0
+{main_fn('x9', POCKET_ADD)}
+blr x9
+mov w22, w0
+wp_put_end:
+mov x0, x24
+mov w1, w25
+bl gate_unlock
+{addr('x0', M.s(TAG + 'put-on did not happen, pockets full'))}
+tbz w22, #0, wt_log
+{addr('x0', M.s(TAG + 'put-on did not happen, suit back in the pockets'))}
+b wt_log
+wp_take:
+{pockets_r('x0', 'x24')}
+ldr w9, [x0, #{P1_COUNT:#x}]
+mov w10, #{POCKET_MAX}
+cmp w9, w10
+csel w9, w9, w10, lo
+cmp w22, w10
+b.lo wp_cand
+sub w22, w22, w10
+add w22, w22, w9
+wp_cand:
+mov w1, w22
+bl pocket_at
+cbz x0, wp_scan
+ldr x9, [x0]
+cmp x9, x26
+b.eq wp_found
+wp_scan:
+mov w22, #0
+wp_scan_next:
+{pockets_r('x0', 'x24')}
+mov w1, w22
+bl pocket_at
+cbz x0, wt_done
+ldr x9, [x0]
+cmp x9, x26
+b.eq wp_found
+add w22, w22, #1
+b wp_scan_next
+wp_found:
+mov x9, #{EMPTY:#x}
+str x9, [sp, #{F_ITEM:#x}]
+mov x0, x24
+bl gate_lock
+mov w25, w0
+{pockets_r('x0', 'x24')}
+mov w1, w22
+add x2, sp, #{F_ITEM:#x}
+mov x3, #0
+{main_fn('x9', POCKET_SET)}
+blr x9
+mov w22, w0
+mov x0, x24
+mov w1, w25
+bl gate_unlock
+tbz w22, #0, wt_done
+{addr('x0', M.s(TAG + 'take-off did not happen, pocket copy removed'))}
+b wt_log
 wt_paused:
 {addr('x9', M.a('st'))}
 str xzr, [x9, #{ST_DN:#x}]
@@ -1515,7 +1730,7 @@ def gen():
     """The module text; it runs once per layout pass, so string and variable addresses are current."""
     M.var('st', ST_SIZE, bss=True)
     for v, n in (('nook', 8), ('armed', 8), ('listed', 8), ('detlast', 8), ('wand_n', 8), ('hexbuf', 0x80)): M.var(v, n, bss=True)
-    return (init(HOOKS) + dbg() + dbg_hex() + flag_ptr() + suit_slot() + find_suit() + gate()
+    return (init(HOOKS) + dbg() + dbg_hex() + flag_ptr() + suit_slot() + find_suit() + pocket_at() + gate()
             + ''.join(stub(i, h) for i, h in enumerate(HOOKS)) + wait_handler() + load_handler() + list_handler()
             + name_handler() + shop_selected() + buy_handler() + demo_handler() + details_handler() + (det_log() if DEBUG else '') + label_handler()
             + (wand_fx() if WAND else ''))
