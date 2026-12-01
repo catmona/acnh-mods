@@ -22,7 +22,7 @@ Own ACNH 3.0.3 mods (main build ff1d1c05670db6021c85b624a710b963, title 01006F80
 - No emulator script here; the one used for plugin runs is `acnh-qol-peanuts/tools/emu.py`. Decompress NSOs with `acnh-qol-peanuts/tools/nso.py`.
 
 ## Gotchas
-- Never commit game code/bytes: IPS words must be our own branches (movable-rocks build.py docstring). Memory-fix IPS is keyed to the 3.0.3 build id and does nothing elsewhere (memory-fix/README.md).
+- Never commit game code/bytes: IPS words must be our own branches (movable-rocks build.py docstring). One exception (owner, 12-01): an inline hook's trampoline may re-run the hooked function's own displaced first instruction (outfit swap gap3). Memory-fix IPS is keyed to the 3.0.3 build id and does nothing elsewhere (memory-fix/README.md).
 - Outfit swap hooks live in main's padding gaps and must avoid QoL's sites; pass `--peanuts-tables` with main.changed.tsv / qol_sites.tsv / qol_bindings.tsv (build.py docstring).
 - Other sessions work here: do not touch worktrees you do not own; check `git worktree list`.
 - `work/main-asm/main.bin` is a big vanilla dump: do not Read it; use the scripts.
