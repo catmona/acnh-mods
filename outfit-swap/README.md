@@ -119,6 +119,12 @@ then took it off, each with its log line. There was no crash and Peanuts reporte
 not seen on the device: the `nook stop: listed` line (the entry showed without it) and the entry leaving the list
 after the purchase (the list was not reopened).
 
+Release 0.8, on the same Thor on Dec 1, 2026 (a debug build of the same code). The list and sort passed: Redeem Nook
+Miles showed `Swim Suit Swap` right after the upgrades at the top (log `nook stop: listed at 4`, between "Top 8 Pop
+Hairstyles" and "Country fence"). Details (X) opened nothing in that run: the label "SwimSuitSwap" did not fit the
+game's 8-byte label string, so the handler passed the press on. 0.8 uses the 7-character label `SwimSwp`, and the
+selftest covers that case; the Details popup has not been checked on the device yet.
+
 Release 0.5 (the suit from the pockets), on an AYN Thor (Peanuts Native 0.1.9, frame rate cap Game owned) with
 the same mods: holding Down wore the wet suit from pocket slot 9, and the pocket screen then showed that slot empty;
 the next hold put it back in slot 9 and the outfit worn before showed again. Saved in game with the suit on and
@@ -133,8 +139,9 @@ character was back in the outfit worn before. The character stayed controllable 
 code mismatch. The game keeps the other clothing slots as they were while the suit is on, so taking it off only has
 to empty the suit slot.
 
-Not yet tested on a Switch. On a Switch, the game's permissions may not allow the debug log call
-(`svcOutputDebugString`); a build with `--no-log` leaves that call out.
+Not yet tested on a Switch or an emulator; only on Peanuts. The release is built with `--no-log`, so it makes no
+debug log call (`svcOutputDebugString`, which the game's permissions on a Switch may not allow). If it does not work
+for you, please open an issue and say which platform and version.
 
 ## Limits
 
