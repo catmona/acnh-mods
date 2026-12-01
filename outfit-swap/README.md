@@ -85,6 +85,14 @@ The IPS patch writes one branch at each of the six hook sites and two small tram
 
 ## Tested
 
+Release 0.6 (the Nook Stop unlock), on an AYN Thor (Peanuts Native 0.1.9) with the same mods, played by hand on
+Nov 30, 2026. Before buying, holding Down logged `locked: buy it at the Nook Stop` and nothing changed. Redeem Nook
+Miles showed `Swim Suit Swap` at 800 miles. Buying it logged `nook stop: bought` and `nook stop: get demo skipped`
+(miles went from 2,500 to 1,700), and control came straight back. After that, holding Down put the wet suit on and
+then took it off, each with its log line. There was no crash and Peanuts reported no code mismatch. Two things were
+not seen on the device: the `nook stop: listed` line (the entry showed without it) and the entry leaving the list
+after the purchase (the list was not reopened).
+
 Release 0.5 (the suit from the pockets), on an AYN Thor (Peanuts Native 0.1.9, frame rate cap Game owned) with
 the same mods: holding Down wore the wet suit from pocket slot 9, and the pocket screen then showed that slot empty;
 the next hold put it back in slot 9 and the outfit worn before showed again. Saved in game with the suit on and
