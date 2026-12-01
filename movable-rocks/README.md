@@ -121,7 +121,7 @@ Measured on an AYN Thor (Peanuts Native) with `debug = 1`, over several minutes 
 
 ## Tested
 
-On an AYN Thor (Peanuts Native), ACNH 3.0.3 with QoL Enhancements, this build (`subsdk8` md5 `ba3ee7b0`):
+On an AYN Thor (Peanuts Native), ACNH 3.0.3 with QoL Enhancements and Outfit swap, this build (`subsdk8` md5 `ba3ee7b0`):
 
 - Dug a rock up after eating a fruit: the tree's dig-up animation and hold-up, then "Rock" with the stone's picture
   in the pockets.
@@ -129,9 +129,13 @@ On an AYN Thor (Peanuts Native), ACNH 3.0.3 with QoL Enhancements, this build (`
 - With the island at its most rocks, Plant gets the game's "There's no place to plant things in this area!" and the
   rock stays in the pockets.
 - The drop box at Nook's Cranny greys the rock out, as it does the ladder.
+- With `enabled = 0` the game loads with a rock in the pockets and keeps it; with the mod on again, it is still there.
+- With the mod removed (`subsdk8`, the ini and the patch taken out) the game loads and saves as usual, but the rock in
+  the pockets is gone (see Limits).
+- The day change, moved a few minutes ahead with a test setting: the carried rock left the pockets when the day
+  changed, not at load.
 
-Still to check on the device: walking into a planted rock, loading a save with the mod removed and with it off, and
-the day change.
+Not checked on the device: walking into a planted rock.
 
 ## Limits
 
@@ -142,7 +146,8 @@ the day change.
   remake or event flag tables; shop, mail and Nook Miles reward tables weren't checked.
 - A second, name-based item query in the game (`main+0x1a12e40`, its "belongings" and "bag" questions) reads the
   item kind itself and isn't changed. Digging, receiving and planting don't call it directly.
-- Without the mod, rock items left in pockets or storage can't be planted and no longer vanish.
+- Removing the mod loses the rocks you carry: when the game loads without it, a rock item in the pockets is gone (home
+  storage wasn't checked). Plant them first, or turn the mod off with `enabled = 0` instead, which keeps them.
 
 ## Build
 
