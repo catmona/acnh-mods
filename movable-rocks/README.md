@@ -191,8 +191,7 @@ Jubbsticks' Additions and ACNH Combined 3.0.3 installed, Dec 1, 2026:
   cells.
 - With the island at its most rocks, Plant gets the game's "There's no place to plant things in this area!", as above.
 
-Digging and planting weren't run again on this build. Their code is the same as in `ba3ee7b0`; only where DigItem and
-the menu icon come from changed.
+- By hand, with no tables mod: dug a rock up after eating a fruit, and planted it again on clear ground.
 
 ## Limits
 
