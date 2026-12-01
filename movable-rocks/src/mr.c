@@ -261,7 +261,7 @@ static s64 row_index(u8 *row) {
     if (!h) return -1;
     u32 n = *(u32 *)h, len = *(u32 *)(h + 4);
     u8 *first = h + 8ull * *(u16 *)(h + 8) + (h[0xa] ? 0x1c : 0xc);
-    if (!len || row < first) return -1;
+    if (!len || row < first || (u64)(row - first) % len) return -1;
     u64 i = (u64)(row - first) / len;
     return i < n ? (s64)i : -1;
 }
@@ -273,12 +273,15 @@ static int icon_patch(void) {
     u8 *st = row_of(g_ip, STONE_ITEM);
     u32 h = *(u32 *)(st + IP_MENUICON);
     for (int i = 0; i < NROCK; i++) *(u32 *)(row_of(g_ip, ROCK_ITEM[i]) + IP_MENUICON) = h;
-    u64 c = rd64(g_main + GOT_MENUICON), data = rd64(c + 8);
+    u64 c = rd64(g_main + GOT_MENUICON);
+    if (!c) return 0;
+    u64 data = rd64(c + 8);
     u32 n = rd32(c);
     s64 si = row_index(st);
     if (!data || si < 0 || si >= n) return 0;
     u16 icon = *(volatile u16 *)(data + 2 * si);
-    if (!icon || icon >= MENUICON_N) { log2("menu icon cache not as expected: stone ", icon, "", 0); return 1; }
+    if (!icon) return 0;   // the stone's own entry not filled in yet: try again on a later pass
+    if (icon >= MENUICON_N) { log2("menu icon cache not as expected: stone ", icon, "", 0); return 1; }
     int done = 0;
     for (int i = 0; i < NROCK; i++) {
         s64 ri = row_index(row_of(g_ip, ROCK_ITEM[i]));
@@ -615,6 +618,10 @@ static void pass_end(int n) {
 static void step(void) {
     if (g_slice == 0) {
         if (!tables_same()) {
+            // Planting off first where our rows are still the game's (only ItemParam moved); freed rows are not written.
+            int fg_same = fg_table() == g_fg;
+            for (int i = 0; fg_same && i < NROCK; i++) if (row_of(g_fg, ROCK_FG[i]) != g_fgrow[i]) fg_same = 0;
+            if (fg_same) set_plant_row(-1);
             dbg("[movable-rocks] game tables moved (reloaded): off, no more writes");
             gate_set(0); g_state = -1; return;
         }
