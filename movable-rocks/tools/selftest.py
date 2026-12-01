@@ -9,15 +9,28 @@ prints the patched words through capstone.
 Then the whole pocketable check 0x1a14730, vanilla and patched, over made-up item and kind tables (kind 0xba not
 pocketable, the tree's 0x4c pocketable): the five rock item ids answer 1 when patched (0 vanilla); a tree item, a
 bush, a crop and the ids beside the rocks' answer as vanilla does, with no register but x9/x10 differing. Last, a
-sweep of all 65536 ids through the patched entry. Needs unicorn and capstone; reads the image, writes nothing.
+sweep of all 65536 ids through the patched entry.
+
+Last, the module's lazy-binding path (test_lazy): the module ELF that build.py leaves (OUT/movable-rocks.elf, so run
+build.py first; MR_OUT is honoured) is loaded next to a partial map of main (PLT0 page, the rodata check string, the GOT
+page), its relocations applied, every import bound to a stub. Case lazy: the five GetNpadStates GOT slots hold main's
+real PLT0 (rtld's lazy state, as the dump has them) with a hook that fails the test if PLT0 runs; mr_init must set each
+slot to the module's npad_hook<i> and save the module's own import (not PLT0) as the original; 6 ticks through each
+slot must reach only that style's stub, never PLT0, and leave slot and original unchanged. Case bound: slots already
+holding a fake wrapper outside main's text are chained as they are (log: 0 unbound). Case zero: slots of 0 count as
+unbound. Stubbed: the five npad imports (distinct answers, record args), nnosGetSystemTick (returns 1<<63, so
+maybe_tick sees "next tick not due" and returns before tick(); calls are counted), the tick frequency, GetCurrentThread,
+svc 0x27 (the debug log, captured); the fs/time imports fail the case if called.
+Needs unicorn, capstone and pyelftools; reads the image, writes nothing.
 """
 import os, struct, sys
-from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE
+from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_INTR
+from elftools.elf.elffile import ELFFile
 from unicorn.arm64_const import UC_ARM64_REG_X0, UC_ARM64_REG_X30, UC_ARM64_REG_PC, UC_ARM64_REG_SP
 import capstone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build import ips_words, SITE, NO_POWER, DIG_UP, BREAK, GATE, CHECK, ROCK_ITEMS
+from build import ips_words, SITE, NO_POWER, DIG_UP, BREAK, GATE, CHECK, ROCK_ITEMS, OUT, ROOT
 
 LO, HI = 0x21f0000, 0x2200000     # the code around the site and the gaps
 MAIN = 0x8000000                  # where the image is mapped (any page-aligned base; the branches are relative)
@@ -120,6 +133,164 @@ def sweep_ids(img, words):
     return not ok
 
 
+NPAD_STYLES = ('JoyDual', 'FullKey', 'JoyLeft', 'JoyRight', 'Handheld')
+PLT_STUB = 0x3f05550              # main's PLT stub for the FullKey GetNpadStates (reads GOT_NPAD0 + 8)
+TICK_STUBS = ('nnosGetSystemTick', 'nnosGetSystemTickFrequency', '_ZN2nn2os16GetCurrentThreadEv')
+
+
+def mr_consts():
+    """OFF_EXPORT, OFF_CHECKSTR, MAIN_TEXT_END, GOT_NPAD0 as src/mr.c defines them."""
+    import re
+    src = open(os.path.join(ROOT, 'src', 'mr.c')).read()
+    return {n: int(re.search(rf'#define {n}\s+(0x[0-9a-f]+)', src).group(1), 16)
+            for n in ('OFF_EXPORT', 'OFF_CHECKSTR', 'MAIN_TEXT_END', 'GOT_NPAD0')}
+
+
+def find_plt0(img):
+    """Main's PLT0: the stp x16,x30,[sp,#-16]! (0xa9bf7bf0) 0x20 bytes before the run of 16-byte stubs holding PLT_STUB."""
+    md = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM)
+    p = PLT_STUB
+    while [i.mnemonic for i in md.disasm(img[p - 16:p], p - 16)] == ['adrp', 'ldr', 'add', 'br']:
+        p -= 16
+    p -= 0x20
+    assert struct.unpack_from('<I', img, p)[0] == 0xa9bf7bf0, f'no PLT0 at {p:#x}'
+    return p
+
+
+def movz(v, sh=0):
+    return 0xd2800000 | (sh // 16 << 21) | (v << 5)
+
+
+def lazy_case(img, elf, k, plt0, slots_init, name):
+    """One run of mr_init over the slot values slots_init(PLT0 address, fake wrapper addresses), then the ticks."""
+    base, mod, stubs, fake = 0x80000000, 0x10000000, 0x50000000, 0x60000000
+    u = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+    for a, n in ((mod, 0x10000), (stubs, 0x1000), (fake, 0x1000), (STACK, 0x20000), (RET, 0x1000)):
+        u.mem_map(a, n)
+    # main: only the pages mr_init touches: PLT0's page with the real code, the check string's page, the GOT's page
+    for off in (plt0 & ~0xfff, k['OFF_CHECKSTR'] & ~0xfff, k['GOT_NPAD0'] & ~0xfff):
+        u.mem_map(base + off, 0x1000)
+    u.mem_write(base + (plt0 & ~0xfff), img[plt0 & ~0xfff:(plt0 & ~0xfff) + 0x1000])
+    u.mem_write(base + k['OFF_CHECKSTR'], img[k['OFF_CHECKSTR']:k['OFF_CHECKSTR'] + 17])
+    for seg in elf.iter_segments():                       # the module, then its relocations
+        if seg['p_type'] == 'PT_LOAD':
+            u.mem_write(mod + seg['p_vaddr'], seg.data())
+    imports = {}
+    for sec in elf.iter_sections():
+        if sec['sh_type'] == 'SHT_RELA':
+            for r in sec.iter_relocations():
+                if r['r_info_type'] == 1027:                          # R_AARCH64_RELATIVE
+                    u.mem_write(mod + r['r_offset'], struct.pack('<Q', mod + r['r_addend']))
+                else:                                                 # ABS64 257, GLOB_DAT 1025, JUMP_SLOT 1026
+                    nm = elf.get_section(sec['sh_link']).get_symbol(r['r_info_sym']).name
+                    imports.setdefault(nm, []).append((r['r_offset'], r['r_addend']))
+    npad = [next(x for x in imports if x.startswith('_ZN2nn3hid13GetNpadStates') and st in x) for st in NPAD_STYLES]
+    assert len(set(npad)) == 5, npad
+    where = {}
+    for n, nm in enumerate(sorted(imports)):
+        a = stubs + 0x10 * n
+        where[nm] = a
+        if nm in npad: w = [movz(0x1000 + npad.index(nm))]              # the style's answer
+        elif nm == 'nnosGetSystemTick': w = [movz(0x8000, 48)]          # (s64)(now - next) < 0: maybe_tick returns early
+        elif nm == 'nnosGetSystemTickFrequency': w = [movz(0x4b00), 0xf2a00240]   # 19200000
+        else: w = [movz(0x77)]                                          # GetCurrentThread; fs/time fail if called
+        u.mem_write(a, b''.join(struct.pack('<I', x) for x in w + [0xd65f03c0]))
+    for nm, rs in imports.items():
+        a = base + k['OFF_EXPORT'] if nm == 'nndetailRoGetRoDataStart' else where[nm]
+        for off, add in rs:
+            u.mem_write(mod + off, struct.pack('<Q', a + add))
+    fake_at = [fake + 0x10 * i for i in range(5)]
+    for i, a in enumerate(fake_at):                                     # a mod's wrapper: returns 0x2000 + i
+        u.mem_write(a, struct.pack('<II', movz(0x2000 + i), 0xd65f03c0))
+    got = base + k['GOT_NPAD0']
+    init = slots_init(base + plt0, fake_at)
+    u.mem_write(got, struct.pack('<5Q', *init))
+    sym = {s.name: s['st_value'] + (mod if s['st_shndx'] != 'SHN_UNDEF' else 0)
+           for s in elf.get_section_by_name('.symtab').iter_symbols()}
+    calls, log, bad, ran_plt0, ran_fake = [], [], [], [], []
+    stub_at = {a: nm for nm, a in where.items()}
+
+    def on_stub(uc, addr, size, _):
+        nm = stub_at.get(addr)
+        if nm is None: return                                           # mid-stub word
+        calls.append((nm, [uc.reg_read(UC_ARM64_REG_X0 + i) for i in range(3)]))
+        if nm not in npad and nm not in TICK_STUBS: bad.append(nm)
+    u.hook_add(UC_HOOK_CODE, on_stub, stubs, stubs + 0xfff)
+    u.hook_add(UC_HOOK_CODE, lambda uc, a, s, _: ran_plt0.append(a) if base + plt0 <= a < base + plt0 + 0x20 else None, base + plt0, base + plt0 + 0x1f)
+    u.hook_add(UC_HOOK_CODE, lambda uc, a, s, _: ran_fake.append(a) if fake <= a < fake + 0x50 else None, fake, fake + 0x4f)
+    u.hook_add(UC_HOOK_INTR, lambda uc, n, _: log.append(bytes(uc.mem_read(
+        uc.reg_read(UC_ARM64_REG_X0), uc.reg_read(UC_ARM64_REG_X0 + 1))).decode()))
+
+    def call(addr, *args):
+        for i in range(29): u.reg_write(UC_ARM64_REG_X0 + i, 0)
+        for i, a in enumerate(args): u.reg_write(UC_ARM64_REG_X0 + i, a)
+        u.reg_write(UC_ARM64_REG_SP, STACK + 0x10000)
+        u.reg_write(UC_ARM64_REG_X30, RET)
+        u.emu_start(addr, RET, count=5000)
+        assert u.reg_read(UC_ARM64_REG_PC) == RET, f'{name}: {addr:#x} did not return'
+        return u.reg_read(UC_ARM64_REG_X0)
+
+    call(sym['mr_init'])
+    fails = 0
+
+    def chk(what, ok):
+        nonlocal fails
+        fails += not ok
+        print(f'  {what}: {"ok" if ok else "FAIL"}')
+    rd = lambda a: list(struct.unpack('<5Q', bytes(u.mem_read(a, 40))))
+    hooks = [sym[f'npad_hook{i}'] for i in range(5)]
+    slots = lambda: rd(got)
+    orig = lambda: rd(sym['g_npad_orig_n'])
+    imp = name != 'bound'                                               # the originals are the module's own imports
+    wantorig = [where[nm] for nm in npad] if imp else fake_at
+    unb = 5 if imp else 0
+    print(f'{name}: slots before {[hex(x - base) if x >= base else hex(x) for x in init]} (main offsets; PLT0 {plt0:#x})')
+    chk('mr_init: each slot now holds its npad_hook<i>', slots() == hooks)
+    chk('g_npad_orig_n[i] = ' + ('the module import of that style' if imp else 'the bound value, chained as it is'),
+        orig() == wantorig)
+    chk('no original is PLT0', all(o != base + plt0 for o in orig()))
+    chk(f'log: npad slots unbound {unb} of 5', any(f'npad slots unbound {unb:#x} of 0x5' in l for l in log))
+    before = orig()
+    calls.clear()
+    results_ok = True
+    exp = []
+    for rnd in range(6):
+        for i in range(5):
+            args = [0xaa00 + i, rnd, 0xbb00 + i]
+            r = call(slots()[i], *args)
+            results_ok &= r == (0x1000 + i if imp else 0x2000 + i)
+            exp += ([(npad[i], args)] if imp else []) + [('nnosGetSystemTick', None)]
+    names_ok = [n for n, _ in calls] == [n for n, _ in exp]
+    args_ok = all(a == e for (n, a), (_, e) in zip(calls, exp) if e)
+    chk('6 ticks x 5 slots: each call reached its own original (x0..x2 kept, result passed back), then the tick stub, '
+        'nothing else' if imp else '6 ticks x 5 slots: each call ran the fake wrapper (result passed back), then the '
+        'tick stub, no import stub', results_ok and names_ok and args_ok and not bad)
+    chk('slots still hold the hooks, g_npad_orig_n unchanged', slots() == hooks and orig() == before)
+    chk('PLT0 never executed', not ran_plt0)
+    if not imp: chk('the fake wrapper ran 30 times (2 instructions each)', len(ran_fake) == 60)
+    return fails
+
+
+def test_lazy(img):
+    elf_path = os.path.join(OUT, 'movable-rocks.elf')
+    if not os.path.exists(elf_path):
+        print(f'FAIL: {elf_path} missing: run tools/build.py first')
+        return 1
+    elf = ELFFile(open(elf_path, 'rb'))
+    k = mr_consts()
+    plt0 = find_plt0(img)
+    gots = struct.unpack_from('<5Q', img, k['GOT_NPAD0'])
+    print(f'lazy binding (module {elf_path}): main PLT0 {plt0:#x}, the dump holds {[hex(x) for x in gots]} in the five slots')
+    fails = 0
+    if set(gots) != {plt0}:
+        print('FAIL: the five npad GOT slots of the dump are not all PLT0')
+        fails += 1
+    fails += lazy_case(img, elf, k, plt0, lambda p, f: [p] * 5, 'lazy')
+    fails += lazy_case(img, elf, k, plt0, lambda p, f: list(f), 'bound')
+    fails += lazy_case(img, elf, k, plt0, lambda p, f: [0] * 5, 'zero')
+    return fails
+
+
 def main():
     img = open(sys.argv[1], 'rb')
     img.seek(LO)
@@ -163,7 +334,7 @@ def main():
               f'{"ok" if ok else f"FAIL, want {expect:#x}"}')
     img.seek(0)
     whole = img.read()
-    fails += test_check(whole, words) + sweep_ids(whole, words)
+    fails += test_check(whole, words) + sweep_ids(whole, words) + test_lazy(whole)
     print('selftest', 'passed' if not fails else f'FAILED ({fails})')
     sys.exit(1 if fails else 0)
 
