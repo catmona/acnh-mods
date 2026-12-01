@@ -67,6 +67,15 @@ theirs would hide ours.
 
 You don't need it: without it, the module makes the same two edits in memory once the game has loaded its tables.
 
+- **ACNH 3.0.3 only.** The zip holds whole 3.0.3 tables, and the Mod Manager doesn't check versions. Merged on another
+  version, it would undo that version's own table changes. For another version, build the zip from that version's
+  tables with `tools/tables.py` (see Build).
+- **RSTB:** the edits keep both files at their vanilla size, so the vanilla size table already fits them. Merged with
+  mods that grow these tables, the merged files need bigger entries. Build one size table for your whole mod set
+  afterwards with the [ACNH RSTB Fixer](https://catmona.github.io/acnh-rstb-fixer/) or Heaven Tool from your own dump.
+  The Mod Manager's own RSTB has been reported to crash at boot.
+- It changes 10 cells and adds no rows.
+
 ## Settings
 
 `movable-rocks.ini`, in the mod's romfs:
@@ -141,6 +150,9 @@ or patches. Each fingerprint is a hash of the function's first five instructions
 `game code not as expected at main+...` and installs nothing. The patch file is keyed to the 3.0.3 build id, so it
 doesn't apply to another version. A game update therefore turns the mod off instead of breaking the game; a new
 build is needed for the new version.
+
+The tables zip has no such guard: it's whole 3.0.3 tables, which change in every game update. Remove it from the Mod
+Manager when the game updates, and build a new one from the new version's tables.
 
 ## With other mods
 
