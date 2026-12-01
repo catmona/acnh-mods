@@ -222,6 +222,8 @@ Nothing in the repo holds game code or game data:
 
 - The [ACNH modding wiki](https://acnhmodding.github.io/) and its community, whose feedback led to the table route
   and the update checks.
-- The [ACNH Mod Manager](https://acnhmodding.github.io/tools/mod-manager/) and Heaven Tool, for merging and editing
-  the tables.
-- CRCPedia, for the table column names behind the hashes.
+- The [ACNH Mod Manager](https://acnhmodding.github.io/tools/mod-manager/) and
+  [Heaven Tool](https://github.com/acnhmodding/HeavenTool), for merging and editing the tables.
+- [CRCPedia](https://alexislours.github.io/crcpedia/), for the table column names behind the hashes.
+- [additions-patches](https://github.com/Rafacasari/additions-patches), whose prologue check is the model for the
+  update guard.

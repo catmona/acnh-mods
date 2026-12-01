@@ -56,6 +56,18 @@ Not yet tested on a Switch.
 - cOthers' use was measured through title and island load only.
 - On Peanuts, any exefs patch makes Peanuts build a modded variant of the game.
 
+## Why it is code
+
+The heap sizes are constants in the game's code, not values in its tables, so there is no data route for this fix. No
+other mod or community fix for this limit is known (checked against the
+[ACNH modding wiki](https://acnhmodding.github.io/) and the community's mods, Dec 2026). The patch is keyed to the
+3.0.3 build, so after a game update it does nothing rather than write to the wrong place.
+
+## Credits
+
+- The [ACNH modding wiki](https://acnhmodding.github.io/) and its community, for the docs and the feedback.
+- Peanuts' heap probe, for the heap sizes above.
+
 ## Build
 
 ```
