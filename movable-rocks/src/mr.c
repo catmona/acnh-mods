@@ -8,8 +8,9 @@
 //     kind isn't pocketable: the IPS also makes the shared pocketable check answer yes for those five item ids
 //     only). Without fruit a shovel hits
 //     the rock as vanilla. The module sets the gate each frame: own island (fields+0x200 == 0) and one player present.
-//   - Plant: GardenEditStone items read as Kind_Tree (item kind cache), so the pocket offers Plant; each rock row's
-//     BuryItem is its item, so the plant lookup finds the rock. At max_rocks rocks they read as their own kind again.
+//   - Plant: while planting is on, each rock row's BuryItem is its GardenEditStone item, so the pocket's Plant finds
+//     the rock (their kind already allows burying). Off (max_rocks rocks, not the own island, or more than one player):
+//     the rows get their own BuryItem back, so no rock can come out of the item.
 //   - Day change (5 AM, like the island's own rock refill): every GardenEditStone item is removed from every player's
 //     pockets and home storage (vanilla never gives one). The day is checked while the game runs: a rock item kept
 //     while the game was closed over 5 AM stays until the next day change the module sees.
@@ -39,7 +40,6 @@ typedef signed char s8;
 // first u32 is its offset back to the bcsv header.
 #define G_FGMAIN          0x5050358   // the FgMainParam table object (its file name method 0x1143d64; set in 0x1130d30)
 #define GOT_ITEMPARAM     0x4ac0428   // &g_itemparam; [g_itemparam] = the ItemParam table (0x21f5d7c)
-#define GOT_KINDCACHE     0x4ac00c8   // item kind cache {u32 count; u16 *kinds at +8}, by ItemParam row (0x21f5e0c)
 #define TBL_COUNT         0x1d8
 #define TBL_ROWS          0x1e0
 #define TBL_MIN_ID        0x1f8
@@ -49,7 +49,6 @@ typedef signed char s8;
 #define FG_DIG            28          // FgMainParam u16 DigItem: what a dig-up gives (only reader 0x113c9b0 <- 0x114c54c)
 #define FG_ID             44          // FgMainParam u16: the row's field item id
 #define IP_ID             280         // ItemParam u16: the row's item id
-#define TREE_REF_ITEM     2799        // PltOak4, a Kind_Tree item: its cached kind is the value to copy
 // The island's field items (the game's tile read 0x195033c -> 0x11e4f58): fields = [[main+GOT_FIELDS]], main field
 // map at fields+0x1f8, item layer 0 at map+0xd0; the layer's object at +0x28: vt[0] = tile store, vt[2] = ready.
 // Store: vt[3] width, vt[4] height, vt[5](x, y) byte offset into the items at [store+8], 8 bytes each, u16 id first.
@@ -218,69 +217,48 @@ static u8 *row_of(u64 t, u32 id) {
 }
 static u8 *hdr_of(u8 *row) { u32 o = *(u32 *)row; return o ? row - o : 0; }
 static u32 row_len(u8 *row) { u8 *h = hdr_of(row); return h ? *(u32 *)(h + 4) : 0; }
-static int row_index(u8 *row) {   // as the game computes it (0x21f5dc4-0x21f5e04)
-    u8 *h = hdr_of(row); if (!h) return -1;
-    u32 len = *(u32 *)(h + 4); u16 nf = *(u16 *)(h + 8);
-    u8 *d = h + 8ull * nf + (h[0xa] ? 0x1c : 0xc);
-    if (!len || row < d) return -1;
-    return (int)((u64)(row - d) / len);
-}
 
 static u64 fg_table(void) { return rd64(g_main + G_FGMAIN); }
 static u64 ip_table(void) { return rd64(rd64(g_main + GOT_ITEMPARAM)); }
-static u64 kind_cache(void) { return rd64(g_main + GOT_KINDCACHE); }
 
-static u64 g_fg, g_ip, g_kc;     // the tables as set up; B5: if any of these moves, the module stops writing
-static u16 *g_kinds; static u32 g_nkinds;
-static int g_rock_kind_idx[NROCK];
-static u16 g_rock_kind_own[NROCK], g_tree_kind;
+static u64 g_fg, g_ip;           // the tables as set up; B5: if any of these moves, the module stops writing
 static u8 *g_fgrow[NROCK];
+static u16 g_bury_own[NROCK];
 static u64 g_why;   // the value behind the last failed check, for the log
 #define FAIL(code, v) do { g_why = (u64)(v); return -(code); } while (0)
-// All tables there and shaped as expected, the kind values found: 1. Not yet: 0. A check failed: -code (g_why says
+// All tables there and shaped as expected: 1. Not yet: 0. A check failed: -code (g_why says
 // what it saw); the caller retries for a while, since a table can be half filled while it loads. Writes nothing.
 static int setup_tables(void) {
-    u64 fg = fg_table(), ip = ip_table(), kc = kind_cache();
-    if (!fg || !ip || !kc) return 0;
-    u32 nk = rd32(kc); u16 *kinds = (u16 *)rd64(kc + 8);
-    if (!nk || !kinds || !rd32(fg + TBL_COUNT) || !rd32(ip + TBL_COUNT)) return 0;
-    u8 *tree = row_of(ip, TREE_REF_ITEM);
-    if (!tree) FAIL(1, rd32(ip + TBL_COUNT));
-    if (row_len(tree) != IP_ROW_LEN) FAIL(2, row_len(tree));
-    int ti = row_index(tree); if (ti < 0 || (u32)ti >= nk) FAIL(3, ((u64)(u32)ti << 32) | nk);
+    u64 fg = fg_table(), ip = ip_table();
+    if (!fg || !ip) return 0;
+    if (!rd32(fg + TBL_COUNT) || !rd32(ip + TBL_COUNT)) return 0;
     for (int i = 0; i < NROCK; i++) {
         u8 *f = row_of(fg, ROCK_FG[i]);
         if (!f) FAIL(4, ((u64)i << 32) | rd32(fg + TBL_COUNT));
         if (row_len(f) != FG_ROW_LEN) FAIL(5, ((u64)i << 32) | row_len(f));
         if (*(u16 *)(f + FG_ID) != ROCK_FG[i]) FAIL(6, ((u64)i << 32) | *(u16 *)(f + FG_ID));
-        g_fgrow[i] = f;
+        g_fgrow[i] = f; g_bury_own[i] = *(u16 *)(f + FG_BURY);
         u8 *it = row_of(ip, ROCK_ITEM[i]);
         if (!it) FAIL(7, i);
         if (row_len(it) != IP_ROW_LEN) FAIL(8, ((u64)i << 32) | row_len(it));
         if (*(u16 *)(it + IP_ID) != ROCK_ITEM[i]) FAIL(9, ((u64)i << 32) | *(u16 *)(it + IP_ID));
-        int k = row_index(it); if (k < 0 || (u32)k >= nk) FAIL(10, ((u64)(u32)k << 32) | nk);
-        g_rock_kind_idx[i] = k; g_rock_kind_own[i] = kinds[k];
     }
-    g_kinds = kinds; g_nkinds = nk; g_tree_kind = kinds[ti];
-    g_fg = fg; g_ip = ip; g_kc = kc;
+    g_fg = fg; g_ip = ip;
     return 1;
 }
 // B5: the tables can be rebuilt (a reload frees the old ones). Same objects, same arrays, same rows, or stop.
 static int tables_same(void) {
-    if (fg_table() != g_fg || ip_table() != g_ip || kind_cache() != g_kc) return 0;
-    if ((u16 *)rd64(g_kc + 8) != g_kinds || rd32(g_kc) != g_nkinds) return 0;
+    if (fg_table() != g_fg || ip_table() != g_ip) return 0;
     for (int i = 0; i < NROCK; i++) if (row_of(g_fg, ROCK_FG[i]) != g_fgrow[i]) return 0;
     return 1;
 }
 static void patch_rows(void) {
-    for (int i = 0; i < NROCK; i++) {
-        *(u16 *)(g_fgrow[i] + FG_BURY) = ROCK_ITEM[i];
-        *(u16 *)(g_fgrow[i] + FG_DIG) = ROCK_ITEM[i];
-    }
-    log2("rock rows patched (BuryItem, DigItem); tree kind ", g_tree_kind, " rock item kind ", g_rock_kind_own[0]);
+    for (int i = 0; i < NROCK; i++) *(u16 *)(g_fgrow[i] + FG_DIG) = ROCK_ITEM[i];
+    log2("rock rows patched (DigItem); own BuryItem ", g_bury_own[0], "", 0);
 }
+// The game reads BuryItem from the row on every plant lookup, so this takes effect at once.
 static void set_plantable(int on) {
-    for (int i = 0; i < NROCK; i++) g_kinds[g_rock_kind_idx[i]] = on ? g_tree_kind : g_rock_kind_own[i];
+    for (int i = 0; i < NROCK; i++) *(u16 *)(g_fgrow[i] + FG_BURY) = on ? ROCK_ITEM[i] : g_bury_own[i];
 }
 static int is_rock_item(u16 id) { for (int i = 0; i < NROCK; i++) if (ROCK_ITEM[i] == id) return 1; return 0; }
 
@@ -541,7 +519,7 @@ static void pass_end(int n) {
     g_scans++;
     int loaded = n >= 0 && !g_prev_ok;
     g_prev_ok = n >= 0;
-    // B4: the cap is checked after every pass, so a plant at the cap - 1 turns Plant off within half a second.
+    // B4: the cap is checked after every pass, so a plant at the cap - 1 turns planting off within half a second.
     // Only the player's own island counts toward the cap, and rock items can be planted only there.
     static int seen_max;
     int own = island_place() == 0;
@@ -549,7 +527,7 @@ static void pass_end(int n) {
     int cap = cfg_max_rocks ? cfg_max_rocks : (seen_max > VANILLA_ROCKS ? seen_max : VANILLA_ROCKS);
     // n is -1 while the island's tiles can't be read: on the own island the last answer stands, so a full island
     // doesn't offer Plant for that moment.
-    int on = own && (n < 0 ? g_plantable == 1 : n < cap);
+    int on = own && players_present() == 1 && (n < 0 ? g_plantable == 1 : n < cap);
     if (on != g_plantable) { set_plantable(on); g_plantable = on; log2("plantable ", (u64)on, " cap ", (u64)cap); }
     if (n != g_rocks) { g_rocks = n; DLOG("rocks ", (u64)(s64)n, 0, 0); }
     if (n < 0 || !main_thread_ok()) return;

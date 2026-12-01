@@ -58,9 +58,10 @@ Two parts: an exefs module (`subsdk8`) and a small IPS patch.
   place.
 - **Tables:** once the game has loaded `FgMainParam` and `ItemParam`, the module checks their shape. Each of the five
   rock objects gets its rock item (a GardenEditStone item, which the game doesn't otherwise put in pockets) as its dig
-  item and its planted item. If the game ever reloads those tables, the module stops writing.
-- **Planting:** the five rock items read as tree items while you're on your island and it is below the limit, so the
-  pockets offer Plant. Otherwise they read as their own kind.
+  item. If the game ever reloads those tables, the module stops writing.
+- **Planting:** the rock items' own kind already lets the game bury them. While you're alone on your island and it is
+  below the limit, each rock object names its rock item as its planted item, so planting one puts the rock back.
+  Otherwise the objects get their own value back and no rock can come out of the item.
 - **Day change:** when the module sees the game day change, it removes every rock item from every player's pockets and
   home storage, with the game's own lock and change notice, only on the game's main thread.
 - **Logs:** events only. `debug = 1` in the ini adds a line per change seen and the cost once a minute.
