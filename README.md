@@ -56,7 +56,7 @@ Get the zips from [Releases](https://github.com/catmona/acnh-mods/releases). Eac
 | **Ryujinx** | Right-click the game, Open Mods Directory, unzip `outfit-swap-emulators.zip` there. Clear the PPTC cache if the mod doesn't start. | Right-click the game, Open Mods Directory, unzip `movable-rocks-emulators.zip` there. Clear the PPTC cache once. | No emulator zip yet. |
 | **Eden, yuzu, Citron and the like** | Right-click the game, Open Mod Data Location, unzip `outfit-swap-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `movable-rocks-emulators.zip` there. Tick it under Add-Ons. | No emulator zip yet. |
 
-On Peanuts, add the zip the way you add any mod (long-press ACNH, then Mods & Cheats). Any code patch makes Peanuts
+On Peanuts, long-press ACNH, then go to **Mods & Cheats > Add > A file** and pick the zip. Any code patch makes Peanuts
 build a modded variant of the game, which takes a few minutes the first time.
 
 The three mods use different exefs slots (`subsdk7` for outfit swap, `subsdk8` for movable rocks), so they work next to
