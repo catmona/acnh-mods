@@ -35,7 +35,7 @@ own), so a rock you're still carrying can be dropped or stored, but not planted.
 
 Build it (below) or download it from the [latest release](https://github.com/catmona/acnh-mods/releases/latest). There
 are two zips with the same files: `movable-rocks.zip` (Atmosphere layout) and `movable-rocks-emulators.zip` (one mod
-folder).
+folder). A third, `movable-rocks-tables.zip`, is optional and only for the ACNH Mod Manager (below).
 
 - **Peanuts Native (Android):** add `movable-rocks.zip` as a mod for ACNH (long-press ACNH, Mods & Cheats > Add > A file). Peanuts
   rebuilds the game's code once, because the mod has a patch file.
@@ -53,7 +53,19 @@ It was tested on Peanuts only. The Switch and emulator steps follow how Atmosphe
 from their source code); if one doesn't work for you, please open an issue.
 
 Only for ACNH 3.0.3 (main build `ff1d1c05670db6021c85b624a710b963`). On any other version the patch file doesn't
-apply, and the module checks main before it changes anything and stays off.
+apply, and the module stays off (see "Game updates" below).
+
+### Optional: the tables, for the ACNH Mod Manager
+
+`movable-rocks-tables.zip` holds the mod's two table edits as data (`romfs/Bcsv/FgMainParam.bcsv` and
+`romfs/Bcsv/ItemParam.bcsv`, see "How it works"). Add it to the [ACNH Mod Manager](https://acnhmodding.github.io/tools/mod-manager/)
+together with your other table mods, and the Mod Manager merges them into one set of tables.
+
+Don't unzip it onto an SD card or add it on its own next to other table mods. A table file replaces the whole table,
+so it would hide every item another mod (Jubbsticks' additions, ACNH Combined and others) adds to `ItemParam`, or
+theirs would hide ours.
+
+You don't need it: without it, the module makes the same two edits in memory once the game has loaded its tables.
 
 ## Settings
 
@@ -87,10 +99,16 @@ Two parts: an exefs module (`subsdk8`) and a small IPS patch.
   loaders' source, and live-tested only on Peanuts, which links every read at load.
 - **The gate:** the byte is set only on your own island with one player present, and only if every patch word is in
   place.
-- **Tables:** once the game has loaded `FgMainParam` and `ItemParam`, the module checks their shape. Each of the five
-  rock objects gets item 14136 (a GardenEditStone item, which the game doesn't otherwise put in pockets) as its dig
-  item, and that item's pocket icon becomes the stone's (in the table row and in the icon cache the game builds at
-  load). If the game ever reloads those tables, the module stops writing.
+- **Tables (data):** two edits are plain table data:
+  - in `FgMainParam`, each of the five rock objects gets item 14136 (a GardenEditStone item, which the game doesn't
+    otherwise put in pockets) as its `DigItem`;
+  - in `ItemParam`, the rock items' `ItemMenu` (the pocket icon) becomes the stone's.
+
+  `tools/tables.py` makes those cell edits for the tables zip. It finds columns by their hash and rows by
+  `UniqueID`, so it doesn't depend on fixed offsets. Once the game has loaded the tables, the module checks their
+  shape. Edits already present (from the tables zip, merged by the Mod Manager) are left alone. Missing ones, because
+  no tables zip is installed or another mod's table won, are made in memory, with the icon cache the game built from
+  the table. If the game ever reloads those tables, the module stops writing.
 - **Planting:** the rock items' own kind already lets the game bury them. While you're alone on your island and it is
   below the limit, one rock object at a time names 14136 as its planted item (the game plants the first object that
   names it), and after each plant the next one does. Otherwise the objects get their own value back and no rock can
@@ -98,6 +116,31 @@ Two parts: an exefs module (`subsdk8`) and a small IPS patch.
 - **Day change:** when the module sees the game day change, it removes every rock item from every player's pockets and
   home storage, with the game's own lock and change notice, only on the game's main thread.
 - **Logs:** events only. `debug = 1` adds a line per change seen and the cost once a minute.
+
+### What is data and what is code
+
+The community's way is to make as much of a mod as possible data (tables and text), since data survives game
+updates better and the Mod Manager merges it with other mods. Here the dig item and the icon are data.
+
+The rest has to stay code, for three reasons:
+
+- **The dig-up:** a fruit-powered shovel hit taking the tree's dig-up path is a branch in the game's code.
+- **Pocketing:** whether an item can be pocketed comes from its item kind. Item 14136 shares its kind with 63 other
+  island-designer items, and the `ItemKind` table already has the most rows the game accepts (189), so the rock can't
+  get a kind of its own.
+- **Rules:** the planting cap, the own-island and one-player rules, and the day-change removal.
+
+Those parts are an exefs module plus a patch, not a Skyline plugin, so that one build runs on Peanuts Native too.
+Peanuts compiles the game's code ahead of time and doesn't allow code changes at run time.
+
+### Game updates
+
+The module checks main's build id, the patch words it relies on, and 8 fingerprints of the game functions it calls
+or patches. Each fingerprint is a hash of the function's first five instructions, the same check the community's
+[additions-patches](https://github.com/Rafacasari/additions-patches) makes. On any mismatch it logs
+`game code not as expected at main+...` and installs nothing. The patch file is keyed to the 3.0.3 build id, so it
+doesn't apply to another version. A game update therefore turns the mod off instead of breaking the game; a new
+build is needed for the new version.
 
 ## With other mods
 
@@ -137,6 +180,19 @@ On an AYN Thor (Peanuts Native), ACNH 3.0.3 with QoL Enhancements and Outfit swa
 
 Not checked on the device: walking into a planted rock.
 
+This build (`subsdk8` md5 `c1776307`, the table edits and the update guard), on the same Thor with QoL Enhancements,
+Jubbsticks' Additions and ACNH Combined 3.0.3 installed, Dec 1, 2026:
+
+- No tables mod (Jubbsticks' FgMainParam and ItemParam are the ones loaded): no "game code not as expected", "DigItem
+  0x3738 set in memory on rows: 0x5" and "menu icon: stone's index 0xc4 rock rows 0x5". A rock in the pockets shows
+  the stone's picture.
+- The edited tables as their own mod, loaded ahead of Jubbsticks' (made with `tools/tables.py` from Jubbsticks'
+  tables): "DigItem 0x3738 from the table, rows set: 0x0" and "menu icon from the table". The module wrote no table
+  cells.
+- With the island at its most rocks, Plant gets the game's "There's no place to plant things in this area!", as above.
+
+- By hand, with no tables mod: dug a rock up after eating a fruit, and planted it again on clear ground.
+
 ## Limits
 
 - The day change is seen only while the game runs. A rock carried while the game was closed over 5 AM stays until the
@@ -161,5 +217,26 @@ py tools/build.py
 
 It writes `out/subsdk8`, the IPS, `out/movable-rocks.zip` and `out/movable-rocks-emulators.zip`. Set `MR_OUT` to build
 somewhere else.
-`py tools/selftest.py <main.bin>` runs the patched instructions in an emulator (needs `unicorn`). Nothing in the build
-or the repo holds game code or game data; the offsets are in `src/mr.c` and `tools/build.py`.
+
+`py tools/build.py --romfs <romfs folder>` also writes `out/movable-rocks-tables.zip`. `<romfs folder>` is the romfs
+of your own ACNH 3.0.3 dump, the folder holding `Bcsv/`.
+
+`py tools/tables.py --check <romfs folder>` says whether a set of tables already holds the edits.
+
+`py tools/selftest.py <main.bin>` runs the patched instructions and the update checks in an emulator (needs
+`unicorn`).
+
+Nothing in the repo holds game code or game data:
+- the offsets are in `src/mr.c` and `tools/build.py`;
+- the fingerprints are hashes, not code;
+- the tables come from your own dump at build time.
+
+## Credits
+
+- The [ACNH modding wiki](https://acnhmodding.github.io/) and its community, whose feedback led to the table route
+  and the update checks.
+- The [ACNH Mod Manager](https://acnhmodding.github.io/tools/mod-manager/) and
+  [Heaven Tool](https://github.com/acnhmodding/HeavenTool), for merging and editing the tables.
+- [CRCPedia](https://alexislours.github.io/crcpedia/), for the table column names behind the hashes.
+- [additions-patches](https://github.com/Rafacasari/additions-patches), whose prologue check is the model for the
+  update guard.
