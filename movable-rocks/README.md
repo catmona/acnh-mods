@@ -39,6 +39,8 @@ folder). A third, `movable-rocks-tables.zip`, is optional and only for the ACNH 
 
 - **Peanuts Native (Android):** add `movable-rocks.zip` as a mod for ACNH (long-press ACNH, Mods & Cheats > Add > A file). Peanuts
   rebuilds the game's code once, because the mod has a patch file.
+  Updating from an older version: replace the old one, then press **Rebuild with mods** at the bottom of the Mods page.
+  When the new files were copied over the old ones on Peanuts 0.1.10, it kept using the old build until that was pressed.
 - **Switch (Atmosphere):** unzip `movable-rocks.zip` to the root of your SD card. It puts `subsdk8` in
   `atmosphere/contents/01006F8002326000/exefs/`, `movable-rocks.ini` in `.../romfs/`, and the patch in
   `atmosphere/exefs_patches/movable-rocks/`.
@@ -179,8 +181,15 @@ Measured on an AYN Thor (Peanuts Native) with `debug = 1`, over several minutes 
 
 ## Tested
 
-Release 1.1.1 (`subsdk8` md5 `be719cfd`, rocks no longer go into holes): checked with `tools/selftest.py` only, not yet
-on a device.
+Release 1.1.1 (`subsdk8` md5 `be719cfd`, rocks no longer go into holes), on an AYN Thor (Peanuts 0.1.10, frame rate cap
+Game owned) with QoL Enhancements' own download, Jubbsticks' Additions, ACNH Combined 3.0.3, the memory fix, Outfit swap
+and a size table, Dec 2, 2026. In 1.1 on the same setup the rock was lost both times it was planted into its own hole.
+
+- Facing the hole the rock came out of: Plant put the rock on the ground beside the hole, and the hole stayed open.
+- Facing a plain hole dug with the shovel: the same.
+- On clear ground: the rock stands, and it was still there after going in and out of the house and after walking two
+  screens away and back.
+- One rock was used for all of it, dug up and planted three times. No crash in the log.
 
 Release 1.1 (`subsdk8` md5 `c1776307`, the table edits and the update guard), on an AYN Thor (Peanuts Native) with
 QoL Enhancements, Jubbsticks' Additions and ACNH Combined 3.0.3 installed, Dec 1, 2026:
