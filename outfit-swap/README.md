@@ -16,7 +16,7 @@ locked.
 
 ## Install
 
-Get the zip for your platform from the [latest release](https://github.com/catmona/acnh-mods/releases/latest). Both
+Get the zip for your platform from the [newest Outfit swap release](https://github.com/catmona/acnh-mods/releases?q=%22Outfit+swap%22&expanded=true). Both
 zips hold the same two files: `subsdk7` (the code) and `ff1d1c05670db6021c85b624a710b963.ips` (the patch that calls it).
 
 - **Peanuts Native (Android):** add `outfit-swap.zip` as a mod for ACNH (long-press ACNH, Mods & Cheats > Add > A file). The mod order does
