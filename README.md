@@ -23,8 +23,8 @@ Redeem Nook Miles ("Swim Suit Swap", 800 miles).
 
 <img src="docs/img/outfit-swap-nookstop.png" alt="Swim Suit Swap in the Nook Stop's Redeem Nook Miles list" width="540">
 
-Download: `outfit-swap.zip` (Peanuts, Switch) or `outfit-swap-emulators.zip` (Ryujinx, Eden and friends).
-[Read more](outfit-swap/).
+Download: `outfit-swap.zip` (Peanuts, Switch) or `outfit-swap-emulators.zip` (Ryujinx, Eden and friends). The
+optional `outfit-swap-tables.zip` holds its table and text edits for the ACNH Mod Manager. [Read more](outfit-swap/).
 
 ## Movable rocks
 
