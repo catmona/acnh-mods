@@ -101,9 +101,9 @@ These mods use or work with the community's tools:
 - [auto-rstb](https://github.com/Rafacasari/auto-rstb) (Rafa) and Heaven Tool fix the RSTB on Switch and emulators;
   the RSTB Fixer above does it for Peanuts.
 
-Skyline plugins, [nookkit](https://github.com/acnhmodding/nookkit) and Luau mods write game code at run time, which
-Peanuts blocks, so these mods stay a subsdk module plus an IPS patch: one build that runs on Peanuts, Switch and
-emulators.
+Skyline plugins, [nookkit](https://github.com/acnhmodding/nookkit) and Luau mods write game code at run time. Peanuts
+blocked that before 0.1.10. Since 0.1.10 it lets modules it recognises as exlaunch hook modules do it. These mods stay
+a subsdk module plus an IPS patch: one build that runs on every Peanuts version, Switch and emulators.
 
 Fan-made, not affiliated with Nintendo.
 
