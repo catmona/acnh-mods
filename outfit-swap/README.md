@@ -54,7 +54,7 @@ You don't need it: without it, or where another mod's file wins over it, the mod
 
 ## Use
 
-- Stand still on land with nothing open, then hold D-pad Down for about 1 second (timed by the system clock, so the
+- Stand still with nothing open, outdoors or indoors, then hold D-pad Down for about 0.7 seconds (timed by the system clock, so the
   same at 30 and 60 fps). It fires once per hold.
 - **Put on:** you need a wet suit in your pockets. It wears the first one it finds (first pocket page, then the
   second), and that pocket slot is left empty, as when you wear it from the pockets. The game keeps your clothes
@@ -74,7 +74,7 @@ after a restart and the next hold takes it off. Your storage and dresser are nev
 One hook at the top of the player's idle state update (`main+0x226af00`). Each frame it checks that the player is
 the local one and not paused, then reads one controller state, taking full key and handheld in turn, and keeps each
 one's last buttons. The first fresh read that shows Down starts the hold and keeps the system tick; the hold fires
-on the first fresh Down read at least 1 second later, and a read without Down ends it. On that frame it reads the suit slot from the player's save record and finds the
+on the first fresh Down read at least 0.7 seconds later, and a read without Down ends it. On that frame it reads the suit slot from the player's save record and finds the
 pockets the way the game's own pocket add does. It changes the pockets first with the game's own functions, inside
 the pockets' lock and change notice: put on empties the suit's pocket slot, take off adds the worn suit to the first
 free slot. Then it requests action `0x26` (OutfitChange) with one `{item, slot}` pair, the order the pockets' Wear
@@ -82,7 +82,7 @@ uses. Slot 4 is the suit slot; an empty item is `0xfffe`. On that frame the vani
 asks for an action over it.
 
 The request is only queued, so the mod keeps what it asked for and checks it on the next idle frames: when the suit slot
-shows the change it is done. If it has not after 2 seconds (the request was dropped), the mod undoes its pocket change
+shows the change it is done. If it has not after 1.4 seconds, twice the hold (the request was dropped), the mod undoes its pocket change
 under the lock (a put-on puts the suit back in the pockets, a take-off removes the extra pocket copy) and logs it; until
 then a new hold does nothing.
 
@@ -119,7 +119,7 @@ Seven more hooks, each at a function's first instruction:
 - **Details** (`main+0x3123f70`) and **message label lookup** (`main+0x3a0d9a0`): X "Details" opens a popup only for
   rows the game has a message label for, so for that id the mod does what the game does for its own rows with the
   label `SwimSwp` (the list's label string holds 7 characters): it copies it into the list's label string and opens the popup. The tables zip's `Dialog_*` archives hold that label's
-  text: "Swim Suit Swap: Hold D-pad Down about 1 second outside, standing still with empty hands, to put on the wet
+  text: "Swim Suit Swap: Hold D-pad Down for about 0.7 seconds, standing still with empty hands, to put on the wet
   suit from your pockets or take it off." The label lookup, which every message passes through, compares the label;
   for `SwimSwp` it runs the game's lookup first and returns the mod's own copy of that text only when the loaded
   archive has none. Any other label costs about 38 instructions there.
@@ -170,7 +170,7 @@ stop: listed by the game (its route)` or `nook stop: not listed by the game, put
 stop: listed at <index>` when the entry's place in the list changes, `nook stop: bought, left out of the list` once after the
 purchase, `nook stop: details` per Details press, `nook stop: bought`, `nook stop: get demo skipped`, then per hold `locked: buy it at the Nook Stop`, `on`, `off`,
 `no wet suit in the pockets`, `pockets full, left on`, `not a wet suit, left on` or `pockets refused the change`, and
-2 seconds after a request that did not happen `put-on did not happen, suit back in the pockets` (or `..., pockets
+1.4 seconds after a request that did not happen `put-on did not happen, suit back in the pockets` (or `..., pockets
 full`) or `take-off did not happen, pocket copy removed`.
 
 The IPS patch writes one branch at each of the eight hook sites and two small trampolines per hook in unused padding;
@@ -179,9 +179,15 @@ replaced; those eight words are the only game words in the IPS. Every site avoid
 
 ## Tested
 
-Release 1.0 (the list's guard and its log line; nothing else changed from 0.9, and the IPS and tables zip are byte
-for byte the same): checked by the selftest only, both paths (the entry already on the page, and put on it). The
-Nook Stop checks on the device, in both mod orders, have not been run yet.
+Release 1.0, on the same Thor, played by hand on Dec 1, 2026 (a logging build of the same code with the 1-second
+hold), with the tables zip added as the last mod, so Jubbsticks' `ItemParam.bcsv` and `String_USen` won: every check
+passed. Before buying, holding Down did nothing; Redeem Nook Miles listed `Swim Suit Swap`; X opened its Details
+popup; buying it worked and control came back; the entry was gone when the list was opened again; holding Down then
+put the wet suit on and took it off, outdoors and indoors. After that test the hold was shortened from 1 second to
+0.7 seconds and the Details text lost the word "outside"; that change is checked by the selftest only (the hold fires
+at frame 23 at 30 fps and 43 at 60). The order where the tables zip's files win was not run on the device; the
+selftest covers it (the tables' row, name and Details text kept as loaded), and the list hook's two paths (the entry
+already on the page, and put on it).
 
 Release 0.9 (the tables as data, the update checks), on the same Thor on Dec 1, 2026 (a logging build of the same
 code), with the tables zip added as the last mod, so Jubbsticks' `ItemParam.bcsv` and `String_USen` won: the module
@@ -226,7 +232,8 @@ for you, please open an issue and say which platform and version.
 
 ## Limits
 
-- Only on land, standing still: the hook runs only in the idle state. Holding Down while walking does nothing.
+- Only standing still (outdoors or indoors, not swimming): the hook runs only in the idle state. Holding Down while
+  walking does nothing.
 - Local player only (the one holding the controller); in local multiplayer the others are not affected.
 - On Peanuts, any exefs patch makes Peanuts build a modded variant of the game.
 - It reads the controller styles the game itself reads: full key (a Pro Controller, or Peanuts' pad), handheld,

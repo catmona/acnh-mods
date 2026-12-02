@@ -292,11 +292,18 @@ def module_layout(mod):
     raise AssertionError('the module text does not match any build.gen() variant')
 
 
+def fire_frame(fps):
+    """The frame a hold fires at: each npad is read every other frame, so the hold (HOLD_MS in frames, rounded up)
+    ends on the next read of the npad that started it, an even number of frames after the start (frame 1 or 2)."""
+    n = -(-build.HOLD_MS * fps // 1000)
+    return n + n % 2 + 1
+
+
 def wait_frames(u, call, logs, count, kept, CAP, calls, env):
     """The cWait hook against a fake local player (index 0, as main's bss holds), a fake wear struct at SCR+0x5000,
     fake pockets (holder h = PD + HOLDER, region R = PD + 0x1000, a gate with lock / unlock / notify objects) and a
     RequestAction stand-in that captures (id, 0x80 bytes of data) at CAP. Each frame moves the fake system tick on by
-    1/FPS s; Down held fires once HOLD_MS after its first read (frame 31 at 30 fps, 61 at 60; it skips that vanilla frame): the first wet suit in the pockets goes on (its slot emptied under the
+    1/FPS s; Down held fires once HOLD_MS after its first read (frame 23 at 30 fps, 43 at 60 with HOLD_MS 700, fire_frame; it skips that vanilla frame): the first wet suit in the pockets goes on (its slot emptied under the
     gate), a worn one goes back (added under the gate), full pockets / no suit / not a wet suit / a refused change send
     nothing; the fallback holder; full key, handheld or JoyDual; a remote or paused player never fires. Counts the
     instructions of the idle path."""
@@ -305,7 +312,7 @@ def wait_frames(u, call, logs, count, kept, CAP, calls, env):
     u.mem_write(SCR + 0x4000 + build.REC_WEAR, struct.pack('<QQ', 0, SCR + 0x5000))
     SUIT = SCR + 0x5000 + build.WEAR_SUIT
     HDR = bytes(range(0xa0, 0xc0))
-    E, H = build.EMPTY, build.HOLD_MS * 30 // 1000 + 1      # the fire frame at 30 fps (the hold starts at frame 1 or 2)
+    E, H = build.EMPTY, fire_frame(30)                       # the fire frame at 30 fps (the hold starts at frame 1 or 2)
     WSI = 0x2_0000_332c                 # a wet suit Item with its variant word (pocket Items are kept whole)
     OTHER = 0x1_0000_2b00               # not a wet suit
     s = build.WAIT_UPDATE
@@ -411,7 +418,7 @@ def wait_frames(u, call, logs, count, kept, CAP, calls, env):
     assert calls[3] == ('set', R, 2, E, 0) and calls[4] == ('unlock', UNLO)
     assert r[0] == build.ACT_OUTFIT and r[1] == [(WSI, build.SUIT_SLOT)] and r[2] == WSI and r[3] == 6 and r[4] == HDR
     # the hold is timed, not counted: at 60 fps it takes twice the frames; a little short of the time never fires
-    suit(E); FPS[0] = 60; H60 = build.HOLD_MS * 60 // 1000 + 1
+    suit(E); FPS[0] = 60; H60 = fire_frame(60)
     f = hold(h=H60); print('60 fps: fired', f); assert fired_once(f, H60) and req()[1] == [(WSI, build.SUIT_SLOT)]
     btn(); run(2); btn(build.BTN_DOWN); assert not run(H60 - 3); btn(); assert not run(2); FPS[0] = 30
     # take off (handheld): the worn Item back in a free slot, then the suit slot emptied

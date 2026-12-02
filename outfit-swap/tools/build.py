@@ -2,7 +2,7 @@
 
 Usage: build.py release <out dir> [--main <decompressed main image>] [--peanuts-tables <dir>] [--romfs <dir>]
                         [--no-log] [--debug]
-  release  D-pad Down held 1 s (system tick) while the local player stands idle (cWait) wears the first wet suit in the
+  release  D-pad Down held 0.7 s (system tick) while the local player stands idle (cWait) wears the first wet suit in the
            pockets, or puts the worn wet suit back in a free pocket slot (with full pockets it stays on). Like wearing
            it from the pockets: the game's own pocket remove/add under the pockets' gate, then its OutfitChange action. The request is only queued, so it is checked on later idle frames:
            if the suit slot has not changed after 2 * the hold time, the pocket change is undone (put-on back in, take-off copy out)
@@ -143,7 +143,7 @@ DT_LABEL = 'SwimSwp'              # our label: in no game msbt, so only our look
                                   # L's label string holds 8 bytes (round 15 log: cap 8; the game's labels are
                                   # 4 digits like '3019'), and 0.7's 'SwimSuitSwap' did not fit, so X did nothing
 DT_TEXT = ('Swim Suit Swap:\n'
-           'Hold D-pad Down about 1 second outside,\n'
+           'Hold D-pad Down for about 0.7 seconds,\n'
            'standing still with empty hands, to put on\n'
            'the wet suit from your pockets or take it off.')
 # the magic wand's effect, test builds only (--wand): animation-FSM events (outfit-swap-11 wand note)
@@ -153,7 +153,8 @@ STR_CHANT, STR_CHANGE, STR_ANIMTYPE = 0x3f8d6f2, 0x3fcaff7, 0x3f92b55   # main's
 ANIM_PARAM = (0x1138, 0x78, 0x48) # the int param object [[[anim+0x1138]+0x78]+0x48], vt[0x28](obj, &name, int)
 PL_ANIM = 0x60
 
-HOLD_MS = 1000                    # D-pad Down held this long fires once (timed by the system tick, any frame rate)
+HOLD_MS = 700                     # D-pad Down held this long fires once (timed by the system tick, any frame rate;
+                                  # 1000 until 1.0, the owner asked for a little shorter)
 PLT_TICK = 0x3f030c0              # nn::os::GetSystemTick() -> x0
 PLT_TICK_FREQ = 0x3f04bf0         # nn::os::GetSystemTickFrequency() -> x0 (ticks per second)
 BTN_DOWN = 0x8000                 # NpadButton Down (bit 15)
