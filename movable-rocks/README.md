@@ -101,6 +101,9 @@ Two parts: an exefs module (`subsdk8`) and a small IPS patch.
 - **Pocketing:** the game won't put a rock item in the pockets by itself. The patch also changes the one check its
   "can this be pocketed" tests share (`main+0x1a14730`): it answers yes for the five rock item ids and leaves every
   other item, including the 63 others of the same item kind, as the game has it.
+- **Holes:** Plant first looks for a hole in front of you (`main+0x21b3080`) and only then for clear ground. The patch
+  makes the first answer "no hole" for the five rock item ids, so a rock is always planted by the clear-ground path,
+  which keeps the item when it finds no place. In 1.1 a rock planted into a hole was lost.
 - **The module** wraps the game's controller reads (all five controller styles) and chains to the originals. About
   every 33 ms it does a small slice of work. On a Switch and on emulators the game's own loader links those reads on
   first use, so where a read isn't linked yet the module chains to its own link to the same function; a wrapper that
@@ -144,7 +147,7 @@ Peanuts compiles the game's code ahead of time and doesn't allow code changes at
 
 ### Game updates
 
-The module checks main's build id, the patch words it relies on, and 8 fingerprints of the game functions it calls
+The module checks main's build id, the patch words it relies on, and 9 fingerprints of the game functions it calls
 or patches. Each fingerprint is a hash of the function's first five instructions, the same check the community's
 [additions-patches](https://github.com/Rafacasari/additions-patches) makes. On any mismatch it logs
 `game code not as expected at main+...` and installs nothing. The patch file is keyed to the 3.0.3 build id, so it
@@ -162,7 +165,7 @@ the memory fix, the 2x swim cheat or Outfit swap.
 
 | Mod | Words of `main` it uses |
 |---|---|
-| Movable rocks | `0x21f7e14`; `0x1a14730`; padding `0x21f91b4`, `0x21f63f4`, `0x21fa4d4`, `0x1a0e7b4`, `0x1a0f9f4`, `0x1a102d4`, `0x1a12e34`, `0x1a17df4`, `0x1a199b4`, `0x1a1a5b4` (up to 12 bytes each); data `0x5a05f80-0x5a05fff` |
+| Movable rocks | `0x21f7e14`; `0x1a14730`; `0x21b3080`; padding `0x21f91b4`, `0x21f63f4`, `0x21fa4d4`, `0x1a0e7b4`, `0x1a0f9f4`, `0x1a102d4`, `0x1a12e34`, `0x1a17df4`, `0x1a199b4`, `0x1a1a5b4`, `0x21b7b44`, `0x21ad154`, `0x21c04d4`, `0x21a56d4`, `0x21a3df4`, `0x21a2f54`, `0x21a24f4` (up to 12 bytes each); data `0x5a05f80-0x5a05fff` |
 | Outfit swap | `0x226af00`; padding `0x222dee4`, `0x22306b4`, `0x2231e54`; data `0x5a05c00-0x5a05cff` |
 
 ## Cost
@@ -175,6 +178,9 @@ Measured on an AYN Thor (Peanuts Native) with `debug = 1`, over several minutes 
 - The day change sweep of pockets and storage runs once a day and wasn't caught in a cost window.
 
 ## Tested
+
+Release 1.1.1 (`subsdk8` md5 `be719cfd`, rocks no longer go into holes): checked with `tools/selftest.py` only, not yet
+on a device.
 
 Release 1.1 (`subsdk8` md5 `c1776307`, the table edits and the update guard), on an AYN Thor (Peanuts Native) with
 QoL Enhancements, Jubbsticks' Additions and ACNH Combined 3.0.3 installed, Dec 1, 2026:
@@ -207,6 +213,8 @@ Not checked on the device: walking into a planted rock.
 
 ## Limits
 
+- A rock can't be planted into a hole. Facing one, the game uses clear ground in front of you or says there's no place,
+  and the rock stays in the pockets. Fill the hole to use that spot.
 - The day change is seen only while the game runs. A rock carried while the game was closed over 5 AM stays until the
   next day change the module sees.
 - Rock items anywhere other than pockets and home storage (dropped on the ground, for example) aren't removed.

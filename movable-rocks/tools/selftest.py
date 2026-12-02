@@ -11,6 +11,10 @@ pocketable, the tree's 0x4c pocketable): the five rock item ids answer 1 when pa
 bush, a crop and the ids beside the rocks' answer as vanilla does, with no register but x9/x10 differing. Last, a
 sweep of all 65536 ids through the patched entry.
 
+Then Plant (test_hole): the game's own calls to the hole path 0x21b3080, with release 1.1's words and with these. A rock
+item must never get into the hole path and must reach the clear-ground path 0x21ad160; 1.1 lets it in. Other items go
+into the hole path, with the stack moved as its first word does. All 65536 ids too.
+
 Last, the module's lazy-binding path (test_lazy): the module ELF that build.py leaves (OUT/movable-rocks.elf, so run
 build.py first; MR_OUT is honoured) is loaded next to a partial map of main (PLT0 page, the rodata check string, the GOT
 page), its relocations applied, every import bound to a stub. Case lazy: the five GetNpadStates GOT slots hold main's
@@ -30,7 +34,7 @@ from unicorn.arm64_const import UC_ARM64_REG_X0, UC_ARM64_REG_X30, UC_ARM64_REG_
 import capstone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build import ips_words, FINGERPRINTS, SITE, NO_POWER, DIG_UP, BREAK, GATE, CHECK, ROCK_ITEMS, OUT, ROOT
+from build import ips_words, FINGERPRINTS, SITE, NO_POWER, DIG_UP, BREAK, GATE, CHECK, HOLE, ROCK_ITEMS, OUT, ROOT, hole_words
 
 LO, HI = 0x21f0000, 0x2200000     # the code around the site and the gaps
 MAIN = 0x8000000                  # where the image is mapped (any page-aligned base; the branches are relative)
@@ -131,6 +135,70 @@ def sweep_ids(img, words):
     ok = sorted(yes) == sorted(ROCK_ITEMS) and not bad
     print(f'all 65536 ids: answer 1 early for {sorted(yes)}, {len(bad)} wrong: {"ok" if ok else "FAIL"}')
     return not ok
+
+
+HOLE_CALLS = (0x21b2640, 0x21b266c, 0x21b26e8)   # Plant's calls to the hole path
+CLEAR = 0x21ad160                                # planting on clear ground
+
+
+def test_hole(img, words):
+    old = [w for w in words if w not in hole_words()]
+    lo, hi = 0x21a0000, 0x21d0000
+    player, item_at, sp = HEAP + 0x8000, HEAP + 0x4000, STACK + 0x10000
+
+    def run(ws):
+        u = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+        u.mem_map(MAIN + lo, hi - lo)
+        u.mem_write(MAIN + lo, img[lo:hi])
+        for off, w in ws:
+            if lo <= off < hi:
+                u.mem_write(MAIN + off, struct.pack('<I', w))
+        u.mem_map(HEAP, 0x20000); u.mem_map(STACK, 0x20000); u.mem_map(RET, 0x1000)
+        u.mem_map(MAIN + 0x241b000, 0x1000)
+        for f in (0x241b3b0, 0x241bdc4):         # the player's position and facing: any non-null pointer (ret)
+            u.mem_write(MAIN + f, struct.pack('<I', 0xd65f03c0))
+        end = []
+
+        def hook(uc, addr, size, _):
+            if addr - MAIN in (HOLE + 4, CLEAR):
+                end.append(addr - MAIN); uc.emu_stop()
+        u.hook_add(UC_HOOK_CODE, hook)
+
+        def go(pc, item):
+            for n in range(31):
+                u.reg_write(UC_ARM64_REG_X30 if n == 30 else UC_ARM64_REG_X0 + n, player)
+            # x20 the item, x21 the player, w23 "try a hole first", as the dispatcher 0x21b2214 holds them at its calls
+            u.reg_write(UC_ARM64_REG_X0 + 1, item_at); u.reg_write(UC_ARM64_REG_X0 + 20, item_at)
+            u.reg_write(UC_ARM64_REG_X0 + 23, 1); u.reg_write(UC_ARM64_REG_X30, RET)
+            u.mem_write(item_at, struct.pack('<H', item))
+            u.reg_write(UC_ARM64_REG_SP, sp)
+            end.clear()
+            try:
+                u.emu_start(MAIN + pc, RET, count=200)
+            except Exception as e:
+                print(f'  {pc:#x} item {item}: {e} at {u.reg_read(UC_ARM64_REG_PC) - MAIN:#x}')
+            return (end[0] if end else None, u.reg_read(UC_ARM64_REG_X0), u.reg_read(UC_ARM64_REG_X0 + 1),
+                    u.reg_read(UC_ARM64_REG_SP))
+        return go
+    fails = 0
+    for name, ws, want in (('1.1', old, HOLE + 4), ('now', words, CLEAR)):
+        go = run(ws)
+        for call in HOLE_CALLS:
+            ends = {go(call, i)[0] for i in ROCK_ITEMS}
+            ok = ends == {want} and go(call, 2799)[0] == HOLE + 4
+            fails += not ok
+            print(f'plant call {call:#x}, {name}: rocks reach {sorted(hex(e or 0) for e in ends)}, want {want:#x}; '
+                  f'a tree item goes into the hole path: {"ok" if ok else "FAIL"}')
+    go, out, bad = run(words), [], []
+    for item in range(0x10000):                  # from the hole path's first word
+        at, x0, x1, s = go(HOLE, item)
+        if at is None and x0 == 0 and s == sp:
+            out.append(item)
+        elif (at, x0, x1, s) != (HOLE + 4, player, item_at, sp - 0x180):
+            bad.append(item)
+    ok = sorted(out) == sorted(ROCK_ITEMS) and not bad
+    print(f'all 65536 ids: kept out of holes {sorted(out)}, {len(bad)} wrong: {"ok" if ok else "FAIL"}')
+    return fails + (not ok)
 
 
 NPAD_STYLES = ('JoyDual', 'FullKey', 'JoyLeft', 'JoyRight', 'Handheld')
@@ -349,7 +417,7 @@ def main():
               f'{"ok" if ok else f"FAIL, want {expect:#x}"}')
     img.seek(0)
     whole = img.read()
-    fails += test_check(whole, words) + sweep_ids(whole, words) + test_lazy(whole)
+    fails += test_check(whole, words) + sweep_ids(whole, words) + test_hole(whole, words) + test_lazy(whole)
     print('selftest', 'passed' if not fails else f'FAILED ({fails})')
     sys.exit(1 if fails else 0)
 

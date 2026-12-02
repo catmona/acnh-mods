@@ -33,6 +33,12 @@ at 0x1a14734. Only w9/w10 change (scratch at a function's entry). This needs no 
   C5  lsr w9,w9,w10 ; tbnz w9,#0,YES ; b NO
   NO  ldr x8,[x0,#0x10] ; b 0x1a14734
   YES mov w0,#1 ; ret
+
+Plant calls 0x21b3080(player, item) first, which looks for a hole in front of the player, and plants on clear ground
+(0x21ad160) when that answers 0. The hole path takes the item and can leave the spot empty, so a rock was lost there;
+the clear-ground path turns the item into its object before anything is sent and keeps it when it can't. The hole
+path's first word (sub sp,sp,#0x180) becomes a b into seven gaps like the check's, with the item id at [x1]: for the
+five rock item ids answer 0, else run that sub and go on at 0x21b3084.
 """
 import argparse, hashlib, io, os, struct, subprocess, sys, zipfile
 from elftools.elf.elffile import ELFFile
@@ -53,6 +59,9 @@ GAPS = (0x21f91b4, 0x21f63f4, 0x21fa4d4)     # 3 words each: ret + zero padding 
 CHECK = 0x1a14730                            # the shared pocketable check, called by all three wrappers
 CHECK_FIRST = 0xf9400808                     # its first word, ldr x8,[x0,#0x10]
 CHECK_GAPS = (0x1a0e7b4, 0x1a0f9f4, 0x1a102d4, 0x1a12e34, 0x1a17df4, 0x1a199b4, 0x1a1a5b4)   # C1-C5, NO, YES
+HOLE = 0x21b3080                             # plant into a hole: (player, item, flag), 0 = no hole, try clear ground
+HOLE_FIRST = 0xd10603ff                      # its first word, sub sp,sp,#0x180
+HOLE_GAPS = (0x21b7b44, 0x21ad154, 0x21c04d4, 0x21a56d4, 0x21a3df4, 0x21a2f54, 0x21a24f4)   # in CHECK_GAPS' order
 ROCK_ITEMS = (14136, 1142, 1144, 1146, 1147)  # GardenEditStone, B-E (the module's ROCK_ITEM)
 GATE = 0x5a05f80                             # main bss slack 0x5a05a18-0x5a06000; outfit-swap's SLOTS use 0x5a05c00-0x5a05c08
 # The update guard: a fingerprint (FNV-1a 32 of the first five instruction words, the span the community's Skyline
@@ -68,6 +77,7 @@ FINGERPRINTS = (
     (DIG_UP, 0xc5f73e0f),      # the tree's powered dig-up it branches to
     (BREAK, 0x760b6cf3),       # the powered break
     (0x1a14734, 0xb92a766e),   # the pocketable check after its first word
+    (0x21b3084, 0x9439f24f),   # planting into a hole after its first word
 )
 CFLAGS = ['-target', 'aarch64-freestanding-none', '-mcpu=cortex_a57', '-ffixed-x18', '-fPIC', '-Os', '-ffreestanding',
           '-fno-builtin', '-fvisibility=hidden', '-fno-stack-protector', '-mno-outline-atomics', '-fno-exceptions',
@@ -115,32 +125,41 @@ def movz_w(rd, v):
     return 0x52800000 | (v << 5) | rd
 
 
-def check_words():
-    """The pocketable check's site, then its gaps in order."""
-    c1, c2, c3, c4, c5, no, yes = CHECK_GAPS
+def rock_words(site, first_word, gaps, load, answer):
+    """A function's site, then its gaps in order: answer for the five rock item ids, else go on as before.
+    load: the word that puts the item id in w9."""
+    c1, c2, c3, c4, c5, no, yes = gaps
     first = ROCK_ITEMS[1]
     mask = sum(1 << (i - first) for i in ROCK_ITEMS[1:])
     span = max(ROCK_ITEMS[1:]) - first
     eq, hi = 0, 8
     gaps = [
-        (c1, [0x79401009, movz_w(10, ROCK_ITEMS[0]), b(c1 + 8, c2)]),                   # ldrh w9,[x0,#8]
+        (c1, [load, movz_w(10, ROCK_ITEMS[0]), b(c1 + 8, c2)]),
         (c2, [0x6b0a013f, b_cond(c2 + 4, yes, eq), b(c2 + 8, c3)]),                     # cmp w9,w10
         (c3, [0x5100012a | (first << 10), 0x7100015f | (span << 10), b(c3 + 8, c4)]),   # sub w10,w9,# ; cmp w10,#
         (c4, [b_cond(c4, no, hi), movz_w(9, mask), b(c4 + 8, c5)]),
         (c5, [0x1aca2529, tbnz0(c5 + 4, yes, 9), b(c5 + 8, no)]),                       # lsr w9,w9,w10
-        (no, [CHECK_FIRST, b(no + 4, CHECK + 4)]),
-        (yes, [movz_w(0, 1), 0xd65f03c0]),                                              # ret
+        (no, [first_word, b(no + 4, site + 4)]),
+        (yes, [movz_w(0, answer), 0xd65f03c0]),                                              # ret
     ]
-    return [(CHECK, b(CHECK, c1))] + [(g + 4 * i, w) for g, ws in gaps for i, w in enumerate(ws)]
+    return [(site, b(site, c1))] + [(g + 4 * i, w) for g, ws in gaps for i, w in enumerate(ws)]
+
+
+def check_words():
+    return rock_words(CHECK, CHECK_FIRST, CHECK_GAPS, 0x79401009, 1)   # ldrh w9,[x0,#8]
+
+
+def hole_words():
+    return rock_words(HOLE, HOLE_FIRST, HOLE_GAPS, 0x79400029, 0)      # ldrh w9,[x1]
 
 
 def ips_words():
-    """[(main offset, word)]: the shovel's site and its three gaps, then the pocketable check's."""
+    """[(main offset, word)]: the shovel's site and its three gaps, then the pocketable check's and the hole path's."""
     g1, g2, g3 = GAPS
     return [(SITE, b(SITE, g1)),
             (g1, tbnz0(g1, g1 + 8)), (g1 + 4, b(g1 + 4, NO_POWER)), (g1 + 8, b(g1 + 8, g2)),
             (g2, adrp(g2, GATE)), (g2 + 4, ldrb_w(9, 9, GATE & 0xfff)), (g2 + 8, b(g2 + 8, g3)),
-            (g3, cbz_w(g3, g3 + 8)), (g3 + 4, b(g3 + 4, DIG_UP)), (g3 + 8, b(g3 + 8, BREAK))] + check_words()
+            (g3, cbz_w(g3, g3 + 8)), (g3 + 4, b(g3 + 4, DIG_UP)), (g3 + 8, b(g3 + 8, BREAK))] + check_words() + hole_words()
 
 
 def ips32(words):
@@ -168,21 +187,23 @@ def ips_header(words):
 
 
 def check_main(path):
-    """Vanilla 3.0.3: both sites hold the expected words and every gap word is zero."""
+    """Vanilla 3.0.3: the sites hold the expected words and every gap word is zero."""
     img = open(path, 'rb').read()
     rd = lambda o: struct.unpack_from('<I', img, o)[0]
     if rd(SITE) != VANILLA_SITE:
         sys.exit(f'{path}: site {SITE:#x} holds {rd(SITE):#010x}, expected {VANILLA_SITE:#010x}')
     if rd(CHECK) != CHECK_FIRST:
         sys.exit(f'{path}: check {CHECK:#x} holds {rd(CHECK):#010x}, expected {CHECK_FIRST:#010x}')
-    gap_words = [o for o, _ in ips_words() if o not in (SITE, CHECK)]
+    if rd(HOLE) != HOLE_FIRST:
+        sys.exit(f'{path}: hole path {HOLE:#x} holds {rd(HOLE):#010x}, expected {HOLE_FIRST:#010x}')
+    gap_words = [o for o, _ in ips_words() if o not in (SITE, CHECK, HOLE)]
     bad = [hex(o) for o in gap_words if rd(o)]
     if bad:
         sys.exit(f'{path}: gap words not zero: {", ".join(bad)}')
     bad = [f'{o:#x} ({fnv20(img, o):#010x})' for o, h in FINGERPRINTS if fnv20(img, o) != h]
     if bad:
         sys.exit(f'{path}: fingerprints differ at {", ".join(bad)}')
-    print(f'main checked: site {VANILLA_SITE:#010x}, check {CHECK_FIRST:#010x}, {len(gap_words)} gap words zero, '
+    print(f'main checked: site {VANILLA_SITE:#010x}, check {CHECK_FIRST:#010x}, hole path {HOLE_FIRST:#010x}, {len(gap_words)} gap words zero, '
           f'{len(FINGERPRINTS)} fingerprints')
 
 
