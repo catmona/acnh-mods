@@ -47,6 +47,12 @@ without the fix. With +42 MiB (GfxDrawArrayHeap 64 MiB) it loads the island; +16
 +42 MiB to leave room for bigger mod sets. With the fix, QoL, Jubbsticks, ACNH Combined 3.0.3 and the fix also load the
 island at the 60 fps cap (42-49 fps).
 
+On the same Thor with Peanuts 0.1.10 (Dec 2, 2026), QoL's own download, Jubbsticks, ACNH Combined 3.0.3, Movable rocks,
+Outfit swap and a size table: without the fix the island loads and walking around outdoors works, but the game crashed
+at the Resident Services door (frame rate cap Game owned, `pc=sdk+0x582b2c lr=main+0x151ba24`, the same crash as on
+0.1.8; seen once). With the fix the same set went into Resident Services and talked to Tom Nook with no crash. So 0.1.10 still needs
+it.
+
 Not yet tested on a Switch.
 
 ## Limits
