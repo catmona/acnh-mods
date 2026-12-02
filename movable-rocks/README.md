@@ -33,7 +33,7 @@ own), so a rock you're still carrying can be dropped or stored, but not planted.
 
 ## Install
 
-Build it (below) or download it from the [newest Movable rocks release](https://github.com/catmona/acnh-mods/releases?q=%22Movable+rocks%22&expanded=true). There
+Build it (below) or download it from the [Movable rocks 1.1.1 release](https://github.com/catmona/acnh-mods/releases/tag/movable-rocks-v1.1.1). There
 are two zips with the same files: `movable-rocks.zip` (Atmosphere layout) and `movable-rocks-emulators.zip` (one mod
 folder). A third, `movable-rocks-tables.zip`, is optional and only for the ACNH Mod Manager (below).
 

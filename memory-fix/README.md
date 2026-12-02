@@ -5,7 +5,7 @@ one IPS patch with two words. It does nothing on its own, so add it next to the 
 
 ## Install
 
-Download `acnh-memory-fix-peanuts.zip` from the [newest Memory fix release](https://github.com/catmona/acnh-mods/releases?q=%22Memory+fix%22&expanded=true).
+Download `acnh-memory-fix-peanuts.zip` from the [Memory fix 1.0.0 release](https://github.com/catmona/acnh-mods/releases/tag/memory-fix-v1.0.0).
 
 - **Peanuts Native (Android):** add the zip as a mod for ACNH, next to your other mods.
 - **Switch (Atmosphere):** unzip it to the root of your SD card. It puts one file in
