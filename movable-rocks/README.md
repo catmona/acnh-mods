@@ -67,6 +67,15 @@ theirs would hide ours.
 
 You don't need it: without it, the module makes the same two edits in memory once the game has loaded its tables.
 
+- **ACNH 3.0.3 only.** The zip holds whole 3.0.3 tables, and the Mod Manager doesn't check versions. Merged on another
+  version, it would undo that version's own table changes. For another version, build the zip from that version's
+  tables with `tools/tables.py` (see Build).
+- **RSTB:** the edits keep both files at their vanilla size, so the vanilla size table already fits them. Merged with
+  mods that grow these tables, the merged files need bigger entries. Build one size table for your whole mod set
+  afterwards with the [ACNH RSTB Fixer](https://catmona.github.io/acnh-rstb-fixer/) or Heaven Tool from your own dump.
+  The Mod Manager's own RSTB has been reported to crash at boot.
+- It changes 10 cells and adds no rows.
+
 ## Settings
 
 `movable-rocks.ini`, in the mod's romfs:
@@ -142,6 +151,9 @@ or patches. Each fingerprint is a hash of the function's first five instructions
 doesn't apply to another version. A game update therefore turns the mod off instead of breaking the game; a new
 build is needed for the new version.
 
+The tables zip has no such guard: it's whole 3.0.3 tables, which change in every game update. Remove it from the Mod
+Manager when the game updates, and build a new one from the new version's tables.
+
 ## With other mods
 
 It uses the exefs slot `subsdk8`, next to QoL Enhancements (`subsdk6`) and Outfit swap (`subsdk7`). A static check
@@ -164,7 +176,20 @@ Measured on an AYN Thor (Peanuts Native) with `debug = 1`, over several minutes 
 
 ## Tested
 
-On an AYN Thor (Peanuts Native), ACNH 3.0.3 with QoL Enhancements and Outfit swap, this build (`subsdk8` md5 `ba3ee7b0`):
+Release 1.1 (`subsdk8` md5 `c1776307`, the table edits and the update guard), on an AYN Thor (Peanuts Native) with
+QoL Enhancements, Jubbsticks' Additions and ACNH Combined 3.0.3 installed, Dec 1, 2026:
+
+- No tables mod (Jubbsticks' FgMainParam and ItemParam are the ones loaded): no "game code not as expected", "DigItem
+  0x3738 set in memory on rows: 0x5" and "menu icon: stone's index 0xc4 rock rows 0x5". A rock in the pockets shows
+  the stone's picture.
+- The edited tables as their own mod, loaded ahead of Jubbsticks' (made with `tools/tables.py` from Jubbsticks'
+  tables): "DigItem 0x3738 from the table, rows set: 0x0" and "menu icon from the table". The module wrote no table
+  cells.
+- With the island at its most rocks, Plant gets the game's "There's no place to plant things in this area!" and the
+  rock stays in the pockets.
+- By hand, with no tables mod: dug a rock up after eating a fruit, and planted it again on clear ground.
+
+Release 1.0 (`subsdk8` md5 `ba3ee7b0`), on the same Thor with QoL Enhancements and Outfit swap:
 
 - Dug a rock up after eating a fruit: the tree's dig-up animation and hold-up, then "Rock" with the stone's picture
   in the pockets.
@@ -179,19 +204,6 @@ On an AYN Thor (Peanuts Native), ACNH 3.0.3 with QoL Enhancements and Outfit swa
   changed, not at load.
 
 Not checked on the device: walking into a planted rock.
-
-This build (`subsdk8` md5 `c1776307`, the table edits and the update guard), on the same Thor with QoL Enhancements,
-Jubbsticks' Additions and ACNH Combined 3.0.3 installed, Dec 1, 2026:
-
-- No tables mod (Jubbsticks' FgMainParam and ItemParam are the ones loaded): no "game code not as expected", "DigItem
-  0x3738 set in memory on rows: 0x5" and "menu icon: stone's index 0xc4 rock rows 0x5". A rock in the pockets shows
-  the stone's picture.
-- The edited tables as their own mod, loaded ahead of Jubbsticks' (made with `tools/tables.py` from Jubbsticks'
-  tables): "DigItem 0x3738 from the table, rows set: 0x0" and "menu icon from the table". The module wrote no table
-  cells.
-- With the island at its most rocks, Plant gets the game's "There's no place to plant things in this area!", as above.
-
-- By hand, with no tables mod: dug a rock up after eating a fruit, and planted it again on clear ground.
 
 ## Limits
 
