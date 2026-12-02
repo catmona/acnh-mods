@@ -148,7 +148,8 @@ the game's own books. The rest has to stay code, for these reasons:
 - Routing X to a popup for a row the game has no Details for.
 
 Those parts are an exefs module plus a patch, not a Skyline plugin, so that one build runs on Peanuts Native too.
-Peanuts compiles the game's code ahead of time and doesn't allow code changes at run time. The module also keeps the
+Peanuts compiles the game's code ahead of time. Before 0.1.10 it allowed no code changes at run time, and since then
+only for modules it recognises as exlaunch hook modules. The patch file works on every version. The module also keeps the
 data edits as a fallback in memory, made only when the loaded files lack them: without the tables zip, when another
 mod's `ItemParam.bcsv` or `String_USen` wins over it, or wherever no Mod Manager is used.
 

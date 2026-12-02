@@ -145,7 +145,8 @@ The rest has to stay code, for three reasons:
 - **Rules:** the planting cap, the own-island and one-player rules, and the day-change removal.
 
 Those parts are an exefs module plus a patch, not a Skyline plugin, so that one build runs on Peanuts Native too.
-Peanuts compiles the game's code ahead of time and doesn't allow code changes at run time.
+Peanuts compiles the game's code ahead of time. Before 0.1.10 it allowed no code changes at run time, and since then
+only for modules it recognises as exlaunch hook modules. The patch file works on every version.
 
 ### Game updates
 
