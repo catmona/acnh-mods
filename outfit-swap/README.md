@@ -101,11 +101,14 @@ Seven more hooks, each at a function's first instruction:
   keeping the row's own id. A `DummyFtr`/`NotAvailable` row is a placeholder: its kind is a dummy and its route
   says no source gives it, so nothing in the game should give or place that id (reasoning from those two fields,
   not a search of every table). No ItemParam copy is made (the heaps are full at the 60 fps cap).
-- **Nook Stop list** (`main+0x3126040`): the game lists the copied row itself, then sorts the list by kind, which
-  puts it among the Nook Inc. goods. The mod runs the game's list filter itself and, after its sort, moves the entry
-  to right after the upgrades at the top (the 78 `MileExchange*`/`SonkatsuRewardShop` items, the Nook Miles Ticket
-  among them), or first when there are none. Once the player has bought it (flag 975 set), or when the flag store cannot
-  be read, it is taken out of the page's items before the filter, so it is not listed.
+- **Nook Stop list** (`main+0x3126040`): the game should list the copied row itself, since the row's route is
+  `MileExchangeOnce`, the Tool Ring book's (the table `ShopItemRouteFlags` opens that route once the move-in fee is
+  paid). Only if the entry is not on the page does the mod put it there, and it logs which of the two happened, so a device run shows which. The
+  game then sorts the list by kind, which puts the entry among the Nook Inc. goods, so the mod runs the game's list
+  filter itself and, after its sort, moves the entry to right after the upgrades at the top (the 78
+  `MileExchange*`/`SonkatsuRewardShop` items, the Nook Miles Ticket among them), or first when there are none. Once
+  the player has bought it (flag 975 set), or when the flag store cannot be read, it is taken out of the page's items
+  before the filter, so it is not listed.
 - **Item name** (`main+0x1b0bafc`): for that id the mod lets the game write the name first. The tables zip's
   `String_*` archives give the row's label (`DummyHowtoBook_01085`) the text `Swim Suit Swap`; when the archive that
   was loaded has no text for it (no tables zip, or Jubbsticks' `String_USen` won), the name comes back empty and the
@@ -130,9 +133,19 @@ and only the whole-array fills at save init touch that slot).
 
 The community's way is to make as much of a mod as possible data (tables and text), since data survives game
 updates better and the Mod Manager merges it with other mods. Here the Nook Stop row, its name and its Details text
-are data (the tables zip). The rest has to stay code: the hold and the outfit change, keeping the entry near the top
-of the list and out of it once bought, the purchase flag and skipping the book's demo, and routing X to a popup for a
-row the game has no Details for.
+are data (the tables zip), and so is the entry being listed at all: its route puts it on the Nook Stop, as it does
+the game's own books. The rest has to stay code, for these reasons:
+
+- The hold and the outfit change: no table describes a button that changes clothes.
+- The purchase record, and leaving the entry out once bought: the tables have no per-item "bought" record for the
+  Nook Stop. `ShopItemRouteFlags` opens or closes a whole route on one player flag, and the player flags
+  (`EventFlagsPlayerParam`) are only names for slots; slot 975, the mod's, has none.
+- Skipping the book's demo and its follow-up: they are steps of the Nook Stop's event flow
+  (`Obj_RcoMachine_MileExchange.bfevfl`). Jubbsticks' Additions adds its Nook Stop bundles by editing that file, which
+  is how we checked what the data can do. But an edited copy would replace theirs or be replaced by it, the same
+  whole-file problem the tables zip has, and there is no row for an event flow that the Mod Manager could merge.
+- The place near the top of the list: the game sorts by kind; we found no column that sets the order.
+- Routing X to a popup for a row the game has no Details for.
 
 Those parts are an exefs module plus a patch, not a Skyline plugin, so that one build runs on Peanuts Native too.
 Peanuts compiles the game's code ahead of time and doesn't allow code changes at run time. The module also keeps the
@@ -151,9 +164,10 @@ build is needed for the new version.
 
 ### Log
 
-The log has only events: `[outfit-swap] 0.9: on` at start (or `off: game code not as expected at main+<offset>`),
-`nook stop: row <id>` at load (`nook stop: from the tables, row <id>` when the tables zip's row was loaded), `nook stop: listed at
-<index>` when the entry's place in the list changes, `nook stop: bought, left out of the list` once after the
+The log has only events: `[outfit-swap] 1.0: on` at start (or `off: game code not as expected at main+<offset>`),
+`nook stop: row <id>` at load (`nook stop: from the tables, row <id>` when the tables zip's row was loaded), `nook
+stop: listed by the game (its route)` or `nook stop: not listed by the game, put on the page` when that changes, `nook
+stop: listed at <index>` when the entry's place in the list changes, `nook stop: bought, left out of the list` once after the
 purchase, `nook stop: details` per Details press, `nook stop: bought`, `nook stop: get demo skipped`, then per hold `locked: buy it at the Nook Stop`, `on`, `off`,
 `no wet suit in the pockets`, `pockets full, left on`, `not a wet suit, left on` or `pockets refused the change`, and
 2 seconds after a request that did not happen `put-on did not happen, suit back in the pockets` (or `..., pockets
@@ -164,6 +178,10 @@ The IPS patch writes one branch at each of the eight hook sites and two small tr
 replaced; those eight words are the only game words in the IPS. Every site avoids the words Peanuts rewrites and the ones QoL Enhancements patches or checks at run time.
 
 ## Tested
+
+Release 1.0 (the list's guard and its log line; nothing else changed from 0.9, and the IPS and tables zip are byte
+for byte the same): checked by the selftest only, both paths (the entry already on the page, and put on it). The
+Nook Stop checks on the device, in both mod orders, have not been run yet.
 
 Release 0.9 (the tables as data, the update checks), on the same Thor on Dec 1, 2026 (a logging build of the same
 code), with the tables zip added as the last mod, so Jubbsticks' `ItemParam.bcsv` and `String_USen` won: the module

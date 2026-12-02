@@ -96,6 +96,8 @@ These mods use or work with the community's tools:
   first words before patching is the model for the update guards in movable rocks and outfit swap.
 - [AeonSake.NintendoTools](https://github.com/AeonSake/NintendoTools): outfit swap's msgtool uses it (the Mod
   Manager's library) to add its message labels to the user's own message archives.
+- Jubbsticks' Additions (Jubbsticks): its Nook Stop bundles, made by editing the Nook Stop's event flow, showed
+  outfit swap which parts of its Nook Stop entry could be data and which must stay code.
 - [auto-rstb](https://github.com/Rafacasari/auto-rstb) (Rafa) and Heaven Tool fix the RSTB on Switch and emulators;
   the RSTB Fixer above does it for Peanuts.
 
