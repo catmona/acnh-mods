@@ -180,6 +180,11 @@ replaced; those eight words are the only game words in the IPS. Every site avoid
 
 ## Tested
 
+Release 1.0, on the same Thor with Peanuts 0.1.10 (frame rate cap Game owned), QoL Enhancements' own download,
+Jubbsticks' Additions, ACNH Combined 3.0.3, the memory fix, Movable rocks 1.1.1 and a size table, Dec 2, 2026: holding
+Down before buying did nothing; Redeem Nook Miles listed `Swim Suit Swap` at 800 miles; after buying it, holding Down
+outdoors put the wet suit on and a second hold put the clothes back. Indoors was not tried on 0.1.10.
+
 Release 1.0, on the same Thor, played by hand on Dec 1, 2026 (a logging build of the same code with the 1-second
 hold), with the tables zip added as the last mod, so Jubbsticks' `ItemParam.bcsv` and `String_USen` won: every check
 passed. Before buying, holding Down did nothing; Redeem Nook Miles listed `Swim Suit Swap`; X opened its Details

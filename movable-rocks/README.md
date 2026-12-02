@@ -191,6 +191,7 @@ and a size table, Dec 2, 2026. In 1.1 on the same setup the rock was lost both t
 - On clear ground: the rock stands, and it was still there after going in and out of the house and after walking two
   screens away and back.
 - One rock was used for all of it, dug up and planted three times. No crash in the log.
+- Other items still go into holes: the selftest runs all 65,536 item ids. Not tried on the device.
 
 Release 1.1 (`subsdk8` md5 `c1776307`, the table edits and the update guard), on an AYN Thor (Peanuts Native) with
 QoL Enhancements, Jubbsticks' Additions and ACNH Combined 3.0.3 installed, Dec 1, 2026:
