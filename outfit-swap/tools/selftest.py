@@ -784,19 +784,19 @@ def hook_tests(u, env, calls, logs, count):
     game = lambda i: (UP + (0x100, 0x101, 0x102, NOOK | TAIL, 0x103))[i] if i < 8 else E
     gitems = [game(i) for i in range(N)]
     page(game)
-    setvar('nook', NOOK); setvar('listed', 0); env.flag(0)
+    setvar('nook', NOOK); setvar('listed', 0); setvar('listsrc', 0); env.flag(0)
     fell, _, n_list = hcall('List', x0=PAGE_A, x1=0x60)
     want = list(UP) + [NOOK, 0x100, 0x101, 0x102, 0x103]
     assert not fell and flt['n'] == 1 and lids() == want and items() == gitems, ([hex(x) for x in lids()], fell)
-    assert said(TAG + 'nook stop: listed at 00000003'), logs
+    assert said(TAG + 'nook stop: listed by the game (its route)', TAG + 'nook stop: listed at 00000003'), logs
     page(game); hcall('List', x0=PAGE_A)                                    # a second call: same place, no second log
     assert lids() == want and items() == gitems and not logs, ([hex(x) for x in lids()], logs)
     page(lambda i: (UP + (0x100,))[i] if i < 4 else E); hcall('List', x0=PAGE_A)    # not on the page: put in
-    assert items()[:6] == list(UP) + [0x100, NOOK, E] and lids() == list(UP) + [NOOK, 0x100] and not logs
+    assert items()[:6] == list(UP) + [0x100, NOOK, E] and lids() == list(UP) + [NOOK, 0x100] and said(TAG + 'nook stop: not listed by the game, put on the page'), logs
     page(lambda i: UP[i] if i < 3 else E); hcall('List', x0=PAGE_A)         # only upgrades: after them
     assert lids() == list(UP) + [NOOK] and not logs
     page(lambda i: (0x101, NOOK, 0x100)[i] if i < 3 else E); hcall('List', x0=PAGE_A)  # no upgrades: first
-    assert lids() == [NOOK, 0x100, 0x101] and said(TAG + 'nook stop: listed at 00000000'), ([hex(x) for x in lids()], logs)
+    assert lids() == [NOOK, 0x100, 0x101] and said(TAG + 'nook stop: listed by the game (its route)', TAG + 'nook stop: listed at 00000000'), ([hex(x) for x in lids()], logs)
     page(lambda i: 0x100 + i); hcall('List', x0=PAGE_A)                     # no empty Item: left out, untouched
     assert items() == [0x100 + i for i in range(N)] and NOOK not in lids() and len(lids()) == N and not logs
     flt['skip'] = (NOOK,); page(game); hcall('List', x0=PAGE_A, x1=0x61)    # another tab: the filter leaves it out
@@ -817,7 +817,7 @@ def hook_tests(u, env, calls, logs, count):
     assert not fell and NOOK not in [x & 0xffff for x in items()] and NOOK not in lids()
     assert said(TAG + 'nook stop: bought, left out of the list'), logs
     u.mem_write(PD + build.REC_FLAGS, struct.pack('<QQ', env.FL, 0))
-    print(f'list: placed after the upgrades in the sorted list (page Item kept), put in when absent, full page / '
+    print(f'list: placed after the upgrades in the sorted list (listed by the game: kept), put in when absent (logged), full page / '
           f'other tab untouched, bought / no store: taken out; {n_list} listed, {n_flag} flag set, {n_idle} idle')
 
     # ---- h_name ----------------------------------------------------------------------------------------------------

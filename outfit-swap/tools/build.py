@@ -42,7 +42,7 @@ from modkit import Hook, Module, hook_words, ips32, check_main, mov_imm, addr, z
 
 SET = 'outfit-swap'
 TAG = '[outfit-swap] '
-VERSION = '0.9'
+VERSION = '1.0'
 DEBUG = False                     # --debug: log the Details entries and the sorted list (device rounds)
 WAND = False                      # --wand: the wand-effect test build (route b), never released
 PROFILE = 'release'
@@ -590,8 +590,11 @@ def list_handler():
     before it, take {nook} out of the page when the local player's flag slot is set (bought) or missing (later Items
     move down one), or put it in the first empty Item when it is listed and absent; after it (listed), move our
     entry in L (Item pointers, L->vt[0x18] -> {{u32 count, Item** items}}) to the first place that is not an upgrade
-    (UPGRADE_IDS, the ticket included), the rest moving up one. Logs each change of state once: 'listed at <index>'
-    / 'bought, left out of the list'. --debug: logs L's count and first ids after each call. First check: `nook` is
+    (UPGRADE_IDS, the ticket included), the rest moving up one. The game lists the row by itself when it lists every
+    row of the route (MileExchangeOnce, opened by ShopItemRouteFlags), so putting it in is a guard; leaving it out once
+    bought and the place stay code (no table records a book's purchase or sets its place). Logs each change of state
+    once: 'listed by the game (its route)' / 'not listed by the game, put on the page', 'listed at <index>' /
+    'bought, left out of the list'. --debug: logs L's count and first ids after each call. First check: `nook` is
     0 -> out (3 instrs)."""
     ret = M.a(f'ret_{[h.handler for h in HOOKS].index("list")}')
     return f'''
@@ -645,9 +648,26 @@ b li_call
 li_put:
 mov w9, w20
 str x9, [x23, x11, lsl #3]
-b li_call
+mov x9, #2
+b li_src
 li_found:
-cbz x22, li_call
+cbnz x22, li_down
+mov x9, #1
+li_src:
+{addr('x10', M.a('listsrc'))}
+ldr x11, [x10]
+cmp x11, x9
+b.eq li_call
+str x9, [x10]
+cmp x9, #1
+b.ne li_srcm
+{addr('x0', M.s(TAG + 'nook stop: listed by the game (its route)'))}
+bl dbg
+b li_call
+li_srcm:
+{addr('x0', M.s(TAG + 'nook stop: not listed by the game, put on the page'))}
+bl dbg
+b li_call
 li_down:
 add x12, x11, #1
 cmp x12, #{PG_SLOTS}
@@ -1840,7 +1860,7 @@ ret
 def gen():
     """The module text; it runs once per layout pass, so string and variable addresses are current."""
     M.var('st', ST_SIZE, bss=True)
-    for v, n in (('nook', 8), ('armed', 8), ('listed', 8), ('detlast', 8), ('wand_n', 8), ('hexbuf', 0x80)): M.var(v, n, bss=True)
+    for v, n in (('nook', 8), ('armed', 8), ('listed', 8), ('listsrc', 8), ('detlast', 8), ('wand_n', 8), ('hexbuf', 0x80)): M.var(v, n, bss=True)
     return (init(HOOKS) + dbg() + dbg_hex() + flag_ptr() + suit_slot() + find_suit() + pocket_at() + gate()
             + ''.join(stub(i, h) for i, h in enumerate(HOOKS)) + wait_handler() + load_handler() + list_handler()
             + name_handler() + shop_selected() + buy_handler() + demo_handler() + details_handler() + (det_log() if DEBUG else '') + label_handler()
