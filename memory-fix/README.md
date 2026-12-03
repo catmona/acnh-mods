@@ -1,7 +1,7 @@
 # Memory fix
 
-A small code mod for ACNH 3.0.3 that stops the title crash bigger mods cause (Jubbsticks' Additions, for one). It is
-one IPS patch with two words. It does nothing on its own, so add it next to the mods that need it.
+A small code mod for ACNH 3.0.3 that stops a crash bigger mods cause (Jubbsticks' Additions, for one), at the title or
+when you enter a building. It is one IPS patch with two words. It does nothing on its own, so add it next to the mods that need it.
 
 ## Install
 
@@ -11,7 +11,8 @@ Download `acnh-memory-fix-peanuts.zip` from the [Memory fix 1.0.0 release](https
 - **Switch (Atmosphere):** unzip it to the root of your SD card. It puts one file in
   `atmosphere/exefs_patches/acnh-memory-fix/`.
 
-The [QoL Enhancements patcher page](https://catmona.github.io/acnh-qol-peanuts/) also makes it, ticked by default.
+The [Jubbsticks' Additions patcher page](https://catmona.github.io/acnh-jubbsticks-peanuts/) also gives you this zip, so you
+don't need to add it twice.
 
 Only for ACNH 3.0.3 (main build `ff1d1c05670db6021c85b624a710b963`). The patch is keyed to that build, so on any other
 version it does nothing.

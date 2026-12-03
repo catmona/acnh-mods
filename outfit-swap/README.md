@@ -86,8 +86,7 @@ shows the change it is done. If it has not after 1.4 seconds, twice the hold (th
 under the lock (a put-on puts the suit back in the pockets, a take-off removes the extra pocket copy) and logs it; until
 then a new hold does nothing.
 
-The cost per idle frame is about 94 instructions of the mod's own (counted by the selftest; 0.3 took 129 and two
-controller reads); the frame that puts the suit on takes about 345. Every main offset the mod uses is named in one
+The cost per idle frame is about 94 instructions of the mod's own (counted by the selftest); the frame that puts the suit on takes about 345. Every main offset the mod uses is named in one
 table in `tools/build.py`, each with where it was found.
 
 ### The Nook Stop unlock
@@ -185,51 +184,15 @@ Jubbsticks' Additions, ACNH Combined 3.0.3, the memory fix, Movable rocks 1.1.1 
 Down before buying did nothing; Redeem Nook Miles listed `Swim Suit Swap` at 800 miles; after buying it, holding Down
 outdoors put the wet suit on and a second hold put the clothes back. Indoors was not tried on 0.1.10.
 
-Release 1.0, on the same Thor, played by hand on Dec 1, 2026 (a logging build of the same code with the 1-second
-hold), with the tables zip added as the last mod, so Jubbsticks' `ItemParam.bcsv` and `String_USen` won: every check
-passed. Before buying, holding Down did nothing; Redeem Nook Miles listed `Swim Suit Swap`; X opened its Details
-popup; buying it worked and control came back; the entry was gone when the list was opened again; holding Down then
-put the wet suit on and took it off, outdoors and indoors. After that test the hold was shortened from 1 second to
-0.7 seconds and the Details text lost the word "outside"; that change is checked by the selftest only (the hold fires
-at frame 23 at 30 fps and 43 at 60). The order where the tables zip's files win was not run on the device; the
-selftest covers it (the tables' row, name and Details text kept as loaded), and the list hook's two paths (the entry
-already on the page, and put on it).
+The same code with a 1-second hold, on the same Thor, played by hand on Dec 1, 2026, with the tables zip added as the
+last mod, so Jubbsticks' `ItemParam.bcsv` and `String_USen` won: X opened the Details popup, buying worked and control
+came back, the entry was gone when the list was opened again, and the swap worked outdoors and indoors.
 
-Release 0.9 (the tables as data, the update checks), on the same Thor on Dec 1, 2026 (a logging build of the same
-code), with the tables zip added as the last mod, so Jubbsticks' `ItemParam.bcsv` and `String_USen` won: the module
-started (`[outfit-swap] 0.9: on`, all 19 fingerprints matched) and made the row in memory (`nook stop: row
-0000043d`). The Nook Stop checks (name, Details, buying) with this build, and the order where the tables zip's files
-win, have not been run on the device yet. The selftest runs both paths in an emulator: the tables' row, name and
-Details text kept as loaded, and the in-memory edits when they are missing, and one changed byte in a fingerprinted
-function leaving every hook off.
+Seen on earlier builds only: a suit saved on was still worn after a restart, and the next hold put it in the pockets;
+the swap at the 60 fps cap.
 
-Release 0.6 (the Nook Stop unlock), on an AYN Thor (Peanuts Native 0.1.9) with the same mods, played by hand on
-Nov 30, 2026. Before buying, holding Down logged `locked: buy it at the Nook Stop` and nothing changed. Redeem Nook
-Miles showed `Swim Suit Swap` at 800 miles. Buying it logged `nook stop: bought` and `nook stop: get demo skipped`
-(miles went from 2,500 to 1,700), and control came straight back. After that, holding Down put the wet suit on and
-then took it off, each with its log line. There was no crash and Peanuts reported no code mismatch. Two things were
-not seen on the device: the `nook stop: listed` line (the entry showed without it) and the entry leaving the list
-after the purchase (the list was not reopened).
-
-Release 0.8, on the same Thor on Dec 1, 2026 (a debug build of the same code). The list and sort passed: Redeem Nook
-Miles showed `Swim Suit Swap` right after the upgrades at the top (log `nook stop: listed at 4`, between "Top 8 Pop
-Hairstyles" and "Country fence"). Details (X) opened nothing in that run: the label "SwimSuitSwap" did not fit the
-game's 8-byte label string, so the handler passed the press on. 0.8 uses the 7-character label `SwimSwp`, and the
-selftest covers that case; the Details popup has not been checked on the device yet.
-
-Release 0.5 (the suit from the pockets), on an AYN Thor (Peanuts Native 0.1.9, frame rate cap Game owned) with
-the same mods: holding Down wore the wet suit from pocket slot 9, and the pocket screen then showed that slot empty;
-the next hold put it back in slot 9 and the outfit worn before showed again. Saved in game with the suit on and
-restarted: it was still worn, and the next hold took it off into the pockets. Each hold logged its line, control
-came straight back, and Peanuts reported no code mismatch. The full-pockets case (`pockets full, left on`) is
-checked by the selftest but not yet on a device.
-
-Earlier releases, which put on a suit of their own, on an AYN Thor (Peanuts Native 0.1.9, frame rate cap Game owned)
-next to QoL Enhancements, Jubbsticks' Additions, ACNH Combined 3.0.3, the memory fix and movable rocks: 0.4 put the
-suit on and took it off, each with its log line, at about 50 fps idle; 0.3 the same, also at the 60 fps cap, and the
-character was back in the outfit worn before. The character stayed controllable throughout and Peanuts reported no
-code mismatch. The game keeps the other clothing slots as they were while the suit is on, so taking it off only has
-to empty the suit slot.
+Checked by the selftest only, not on a device: full pockets (`pockets full, left on`), the order where the tables zip's
+files win, and the update check (one changed byte in a fingerprinted function leaves every hook off).
 
 Not yet tested on a Switch or an emulator; only on Peanuts. The Switch and emulator steps follow the mod loaders of
 Atmosphere, Ryujinx, Eden and Citron, read from their source code. The release is built with `--no-log`, so it makes no
@@ -272,7 +235,7 @@ and bindings. The selftest runs the hook in an emulator (unicorn) against a fake
 this repo's Releases, not in git.
 
 `--debug` (device rounds) also logs every Details entry and the sorted Redeem list.
-`--wand` builds a test `subsdk7` (version `0.8-wand-test`) that also posts the magic wand's spin and sparkle
+`--wand` builds a test `subsdk7` (version `1.0-wand-test`) that also posts the magic wand's spin and sparkle
 animation events after a put-on, to see whether the game plays them outside the wand's own action. It is a build
 flag, not a setting: release builds hold no wand code, so there is no settings file to read and nothing to switch
 on by mistake.

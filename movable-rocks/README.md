@@ -163,7 +163,7 @@ Manager when the game updates, and build a new one from the new version's tables
 ## With other mods
 
 It uses the exefs slot `subsdk8`, next to QoL Enhancements (`subsdk6`) and Outfit swap (`subsdk7`). A static check
-found no overlap with QoL Enhancements for Peanuts, Peanuts' own code rewrites (30 and 60 fps), the banana tree fix,
+found no overlap with QoL Enhancements, Peanuts' own code rewrites (30 and 60 fps), the banana tree fix,
 the memory fix, the 2x swim cheat or Outfit swap.
 
 | Mod | Words of `main` it uses |

@@ -40,8 +40,8 @@ optional `movable-rocks-tables.zip` holds its table edits for the ACNH Mod Manag
 
 ## Memory fix
 
-Bigger mods like Jubbsticks' Additions can crash the game at the title because the game's own draw heap is too small.
-This grows it. It does nothing on its own, so add it next to the mods that need it.
+Bigger mods like Jubbsticks' Additions can crash the game, at the title or when you enter a building, because the
+game's own draw heap is too small. This grows it. It does nothing on its own, so add it next to the mods that need it.
 
 Download: `acnh-memory-fix-peanuts.zip`. [Read more](memory-fix/).
 
@@ -57,27 +57,29 @@ Get the zips from [Releases](https://github.com/catmona/acnh-mods/releases). Eac
 | **Eden, Citron, yuzu and the like** | Right-click the game, Open Mod Data Location, unzip `outfit-swap-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `movable-rocks-emulators.zip` there. Tick it under Add-Ons. | No emulator zip yet. |
 
 On Peanuts, long-press ACNH, then go to **Mods & Cheats > Add > A file** and pick the zip. Any code patch makes Peanuts
-build a modded variant of the game, which takes a few minutes the first time.
+build a modded variant of the game, which takes a few minutes the first time. After updating a mod, press **Rebuild with
+mods** at the bottom of the Mods page.
 
-The three mods use different exefs slots (`subsdk7` for outfit swap, `subsdk8` for movable rocks), so they work next to
-each other and next to QoL Enhancements.
+All three work next to each other and next to QoL Enhancements: outfit swap uses the exefs slot `subsdk7`, movable rocks
+`subsdk8`, QoL Enhancements `subsdk6`, and the memory fix is only a patch.
 
-**What was tested:** only Peanuts Native, on an AYN Thor. The Switch and emulator steps follow how Atmosphere and the
+**What was tested:** only Peanuts Native, on an AYN Thor (last on 0.1.10, all three together with QoL Enhancements,
+Jubbsticks' Additions and ACNH Combined). The Switch and emulator steps follow how Atmosphere and the
 emulators load mods: I read the mod loaders of Atmosphere, Ryujinx, Eden and Citron and they take both the patch
 format and the extra code module these mods use. yuzu and Sudachi share that loader code, but I couldn't read their
 own copies. I haven't run any of them on a Switch or in an emulator, so if one doesn't work for you, please open an
 issue.
 
-## Peanuts ports
+## Other mods on Peanuts
 
-Other people's mods, ported to run on Peanuts Native:
-
-- [QoL Enhancements for Peanuts](https://github.com/catmona/acnh-qol-peanuts): Arcusaren's QoL Enhancements. Patcher page:
-  [catmona.github.io/acnh-qol-peanuts](https://catmona.github.io/acnh-qol-peanuts/)
-- [Jubbsticks' Additions for Peanuts](https://github.com/catmona/acnh-jubbsticks-peanuts): a browser patcher for your own
-  download. Page: [catmona.github.io/acnh-jubbsticks-peanuts](https://catmona.github.io/acnh-jubbsticks-peanuts/)
-- [ACNH RSTB Fixer](https://github.com/catmona/acnh-rstb-fixer): builds one ResourceSizeTable for a whole set of mods.
-  Page: [catmona.github.io/acnh-rstb-fixer](https://catmona.github.io/acnh-rstb-fixer/)
+- [QoL Enhancements](https://gamebanana.com/mods/727637) (Arcusaren): on Peanuts 0.1.10 and newer, add its own **Main
+  download (Modded Switch)** as it is. It no longer needs my port, which is
+  [archived](https://github.com/catmona/acnh-qol-peanuts).
+- [Jubbsticks' Additions for Peanuts](https://github.com/catmona/acnh-jubbsticks-peanuts): a
+  [patcher page](https://catmona.github.io/acnh-jubbsticks-peanuts/) that gets your own download ready for Peanuts. It also
+  gives you the memory fix and a size table.
+- [ACNH RSTB Fixer](https://github.com/catmona/acnh-rstb-fixer): a [page](https://catmona.github.io/acnh-rstb-fixer/) that
+  builds one size table (ResourceSizeTable) for a whole set of mods, for Peanuts, Switch and emulators.
 
 ## Community and tools
 
@@ -94,12 +96,12 @@ These mods use or work with the community's tools:
 - [CRCPedia](https://alexislours.github.io/crcpedia/): the names behind the tables' hashed column names.
 - [additions-patches](https://github.com/Rafacasari/additions-patches) (Rafa): its check of each hooked function's
   first words before patching is the model for the update guards in movable rocks and outfit swap.
-- [AeonSake.NintendoTools](https://github.com/AeonSake/NintendoTools): outfit swap's msgtool uses it (the Mod
+- [AeonSake.NintendoTools](https://gitlab.com/AeonSake/nintendo-tools): outfit swap's msgtool uses it (the Mod
   Manager's library) to add its message labels to the user's own message archives.
 - Jubbsticks' Additions (Jubbsticks): its Nook Stop bundles, made by editing the Nook Stop's event flow, showed
   outfit swap which parts of its Nook Stop entry could be data and which must stay code.
-- [auto-rstb](https://github.com/Rafacasari/auto-rstb) (Rafa) and Heaven Tool fix the RSTB on Switch and emulators;
-  the RSTB Fixer above does it for Peanuts.
+- [auto-rstb](https://github.com/Rafacasari/auto-rstb) (Rafa) and Heaven Tool also fix the RSTB, on Switch and
+  emulators. The RSTB Fixer above does it in the browser, for Peanuts too.
 
 Skyline plugins, [nookkit](https://github.com/acnhmodding/nookkit) and Luau mods write game code at run time. Peanuts
 blocked that before 0.1.10. Since 0.1.10 it lets modules it recognises as exlaunch hook modules do it. These mods stay
