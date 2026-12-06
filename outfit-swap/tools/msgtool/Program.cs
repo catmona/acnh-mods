@@ -23,7 +23,11 @@ if (args.Length != 3)
 }
 var (inDir, outDir, specPath) = (args[0], args[1], args[2]);
 
-var specs = File.ReadAllLines(specPath).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l =>
+// "=size<TAB><romfs path, no .zs><TAB><decompressed size>" lines only raise that file's size-table entry (a file the
+// caller wrote itself, e.g. an event flow).
+var lines = File.ReadAllLines(specPath).Where(l => l.Length > 0 && !l.StartsWith('#')).ToList();
+var extraSizes = lines.Where(l => l.StartsWith("=size\t")).Select(l => l.Split('\t')).ToDictionary(f => f[1], f => long.Parse(f[2]));
+var specs = lines.Where(l => !l.StartsWith("=size\t")).Select(l =>
 {
     var f = l.Split('\t');
     if (f.Length != 5) throw new Exception($"spec line needs 5 fields: {l}");
@@ -84,6 +88,8 @@ foreach (var (rel, edits) in byArchive)
     File.WriteAllBytes(dst, comp.ToArray());
     sizes[rel.EndsWith(".zs") ? rel[..^3] : rel] = dec.Length;
 }
+
+foreach (var (k, n) in extraSizes) sizes[k] = n;
 
 // size table (RSTC: magic, u32 crc count, u32 name count, {crc32, size, dlc} x n, {char[128] name, size, dlc} x m)
 const string RstbPath = "System/Resource/ResourceSizeTable.srsizetable";
