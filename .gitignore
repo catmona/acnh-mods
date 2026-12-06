@@ -3,6 +3,7 @@
 *.bin
 *.zip
 *.nup
+*.asb
 *.dex
 *.apk
 *.ips
