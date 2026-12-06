@@ -3,8 +3,8 @@
 Small mods for Animal Crossing: New Horizons, made to run on Peanuts Native (Android) and on a modded Switch
 (Atmosphere), and written to also load on Ryujinx and the yuzu-family emulators.
 
-They are for **ACNH 3.0.3 only** (main build `ff1d1c05670db6021c85b624a710b963`). On any other version the code mods do nothing; fast pickup holds a 3.0.3 game file, so leave it off
-on other versions.
+They are for **ACNH 3.0.3 only** (main build `ff1d1c05670db6021c85b624a710b963`). On any other version the code mods do nothing; fast pickup and fish sight hold 3.0.3 game files, so leave
+them off on other versions.
 
 > [!NOTE]
 > **How this was made:** Claude (Anthropic's AI, through Claude Code) wrote the mods, the build tools and the docs. I
@@ -60,6 +60,16 @@ a data-only mod (no code), so it works next to any code mod and Peanuts needs no
 Download: `fast-pickup.zip` (Peanuts, Switch) or `fast-pickup-emulators.zip` (Ryujinx, Eden and friends).
 [Read more](fast-pickup/).
 
+## Fish sight
+
+Fish notice your bobber from every side, so a cast that lands a little behind a fish still draws it in, and every
+fish, rare ones included, notices it from as far as the keenest fish do. Landing a catch, running or noise no longer
+sends the fish around you fleeing.
+
+Download: `fish-sight.zip` (Peanuts, Switch) or `fish-sight-emulators.zip` (Ryujinx, Eden and friends). If you use
+ACNH Combined or a mod that adds villagers, build it from that mod's files with its build tool instead.
+[Read more](fish-sight/).
+
 ## Memory fix
 
 Bigger mods like Jubbsticks' Additions can crash the game, at the title or when you enter a building, because the
@@ -71,21 +81,23 @@ Download: `acnh-memory-fix-peanuts.zip`. [Read more](memory-fix/).
 
 Get the zips from [Releases](https://github.com/catmona/acnh-mods/releases). Each mod's own page has the full steps.
 
-| Platform | Outfit swap | Movable rocks | Island hop | Fast pickup | Memory fix |
-| --- | --- | --- | --- | --- | --- |
-| **Peanuts Native (Android)** | Add `outfit-swap.zip` as a mod for ACNH. | Add `movable-rocks.zip` as a mod for ACNH. Peanuts rebuilds the game's code once. | Add `island-hop.zip` as a mod for ACNH, above any mod with the same files. Peanuts rebuilds the game's code once. | Add `fast-pickup.zip` as a mod for ACNH. No rebuild. | Add `acnh-memory-fix-peanuts.zip` as a mod for ACNH. |
-| **Switch (Atmosphere)** | Unzip `outfit-swap.zip` to the root of your SD card. | Unzip `movable-rocks.zip` to the root of your SD card. | Unzip `island-hop.zip` to the root of your SD card. | Unzip `fast-pickup.zip` to the root of your SD card. | Unzip `acnh-memory-fix-peanuts.zip` to the root of your SD card. |
-| **Ryujinx** | Right-click the game, Open Mods Directory, unzip `outfit-swap-emulators.zip` there. Clear the PPTC cache if the mod doesn't start. | Right-click the game, Open Mods Directory, unzip `movable-rocks-emulators.zip` there. Clear the PPTC cache once. | Right-click the game, Open Mods Directory, unzip `island-hop-emulators.zip` there. Clear the PPTC cache once. | Right-click the game, Open Mods Directory, unzip `fast-pickup-emulators.zip` there. | No emulator zip yet. |
-| **Eden, Citron, yuzu and the like** | Right-click the game, Open Mod Data Location, unzip `outfit-swap-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `movable-rocks-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `island-hop-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `fast-pickup-emulators.zip` there. Tick it under Add-Ons. | No emulator zip yet. |
+| Platform | Outfit swap | Movable rocks | Island hop | Fast pickup | Fish sight | Memory fix |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Peanuts Native (Android)** | Add `outfit-swap.zip` as a mod for ACNH. | Add `movable-rocks.zip` as a mod for ACNH. Peanuts rebuilds the game's code once. | Add `island-hop.zip` as a mod for ACNH, above any mod with the same files. Peanuts rebuilds the game's code once. | Add `fast-pickup.zip` as a mod for ACNH. No rebuild. | Add `fish-sight.zip` as a mod for ACNH. Peanuts rebuilds the game's code once. | Add `acnh-memory-fix-peanuts.zip` as a mod for ACNH. |
+| **Switch (Atmosphere)** | Unzip `outfit-swap.zip` to the root of your SD card. | Unzip `movable-rocks.zip` to the root of your SD card. | Unzip `island-hop.zip` to the root of your SD card. | Unzip `fast-pickup.zip` to the root of your SD card. | Unzip `fish-sight.zip` to the root of your SD card. | Unzip `acnh-memory-fix-peanuts.zip` to the root of your SD card. |
+| **Ryujinx** | Right-click the game, Open Mods Directory, unzip `outfit-swap-emulators.zip` there. Clear the PPTC cache if the mod doesn't start. | Right-click the game, Open Mods Directory, unzip `movable-rocks-emulators.zip` there. Clear the PPTC cache once. | Right-click the game, Open Mods Directory, unzip `island-hop-emulators.zip` there. Clear the PPTC cache once. | Right-click the game, Open Mods Directory, unzip `fast-pickup-emulators.zip` there. | Right-click the game, Open Mods Directory, unzip `fish-sight-emulators.zip` there. Clear the PPTC cache once. | No emulator zip yet. |
+| **Eden, Citron, yuzu and the like** | Right-click the game, Open Mod Data Location, unzip `outfit-swap-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `movable-rocks-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `island-hop-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `fast-pickup-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `fish-sight-emulators.zip` there. Tick it under Add-Ons. | No emulator zip yet. |
 
 On Peanuts, long-press ACNH, then go to **Mods & Cheats > Add > A file** and pick the zip. Any code patch makes Peanuts
 build a modded variant of the game, which takes a few minutes the first time. After updating a mod, press **Rebuild with
 mods** at the bottom of the Mods page.
 
-All five work next to each other and next to QoL Enhancements: outfit swap uses the exefs slot `subsdk7`, movable rocks
+All six work next to each other and next to QoL Enhancements: outfit swap uses the exefs slot `subsdk7`, movable rocks
 `subsdk8`, QoL Enhancements `subsdk6`, the memory fix and island hop's code part are patches that touch no word
 another of these mods uses, island hop's data files are Wilbur's flow, his text and the size table (its page says
-which mods share those files), and fast pickup is one animation file no other common mod ships.
+which mods share those files), fast pickup is one animation file no other common mod ships, and fish sight's code part is two instructions no other of
+these mods touches (its `StaticParam.pack` is shared with ACNH Combined and villager mods; its page says how to
+build it from theirs).
 
 **What was tested:** only Peanuts Native, on an AYN Thor (last on 0.1.10, all four together with QoL Enhancements,
 Jubbsticks' Additions and ACNH Combined). The Switch and emulator steps follow how Atmosphere and the
