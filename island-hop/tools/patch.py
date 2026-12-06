@@ -10,7 +10,8 @@ patch goes on the copy the game would load (Peanuts and Atmosphere both take a w
     Message/TalkSNpc_<lang>.sarc.zs                 every language found (Wilbur's lines; new text is English)
     System/Resource/ResourceSizeTable.srsizetable   the size table
 
-Writes <out>/romfs/ (the same paths, edited) and <out>/island-hop.zip (atmosphere/contents/01006F8002326000/romfs/).
+Writes <out>/romfs/ (the same paths, edited), <out>/island-hop.zip (atmosphere/contents/01006F8002326000/romfs/, for
+Peanuts and Atmosphere) and <out>/island-hop-emulators.zip (island-hop/romfs/, for Ryujinx and the yuzu family).
 
 What changes: Wilbur's "do you require assistance?" gets a fourth choice, "Another island!", before "Never mind.".
 It checks for a Nook Miles Ticket, asks to confirm, takes the ticket and flies to a new mystery island the way
@@ -36,7 +37,7 @@ VANILLA_SIZE = 12184
 # (label, text, attributes copied from)
 MESSAGES = [
     ('002', '=keep', '042'),   # the prompt's attribute is its choice count; 042 is Wilbur's own 4-choice prompt
-    ('002_d', 'Never mind.', '002_c'),            # the old third choice moves to fourth
+    ('002_d', '=from:002_c', '002_c'),            # the old third choice moves to fourth, in each language's words
     ('002_c', 'Another island!', '002_c'),
     ('031', 'Another mystery island? Roger!\nThat flight plan runs one Nook\nMiles Ticket. Ready for takeoff?', '003'),
     ('031_a', "Let's go!", '003_a'),
@@ -307,9 +308,9 @@ def main():
                 fh.write(f'Message/TalkSNpc_*.sarc.zs\t{MSBT}\t{label}\t{esc(text)}\t{attr}\n')
             fh.write(f'=size\t{FLOW}\t{len(flow)}\t-\t-\n')
         dll = os.path.join(MSGTOOL, 'bin', 'Release', 'net8.0', 'msgtool.dll')
-        if not os.path.isfile(dll):
-            r = subprocess.run(['dotnet', 'build', '-c', 'Release'], cwd=MSGTOOL, capture_output=True, text=True)
-            if r.returncode: sys.exit(f'msgtool build failed:\n{r.stdout}{r.stderr}')
+        # built every run (incremental), so a copy built before a msgtool change is never used
+        r = subprocess.run(['dotnet', 'build', '-c', 'Release'], cwd=MSGTOOL, capture_output=True, text=True)
+        if r.returncode: sys.exit(f'msgtool build failed:\n{r.stdout}{r.stderr}')
         romfs_out = os.path.join(out, 'romfs')
         shutil.rmtree(romfs_out, ignore_errors=True)
         r = subprocess.run(['dotnet', dll, stage_in, romfs_out, spec], capture_output=True, text=True, encoding='utf-8')
@@ -320,18 +321,23 @@ def main():
     p = os.path.join(romfs_out, *FLOW.split('/'))
     os.makedirs(os.path.dirname(p), exist_ok=True)
     open(p, 'wb').write(flow)
+    files = sorted(os.path.relpath(os.path.join(dp, fn), romfs_out).replace('\\', '/')
+                   for dp, _, fs in os.walk(romfs_out) for fn in fs)
     zp = os.path.join(out, 'island-hop.zip')
-    with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
-        for dp, _, fs in os.walk(romfs_out):
-            for fn in sorted(fs):
-                full = os.path.join(dp, fn)
-                z.write(full, f'atmosphere/contents/{TID}/romfs/' + os.path.relpath(full, romfs_out).replace('\\', '/'))
+    zips = [(zp, f'atmosphere/contents/{TID}/romfs/'),                             # Peanuts, Atmosphere
+            (os.path.join(out, 'island-hop-emulators.zip'), 'island-hop/romfs/')]  # Ryujinx, yuzu family
+    for path, prefix in zips:
+        with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+            for rel in files:   # fixed dates, so the same input gives the same zip
+                zi = zipfile.ZipInfo(prefix + rel, (2020, 3, 20, 0, 0, 0))
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                z.writestr(zi, open(os.path.join(romfs_out, *rel.split('/')), 'rb').read())
     print(f'flow: {src} -> {len(data)} to {len(flow)} bytes{" (free)" if free else ""}')
     print('messages from: ' + ', '.join(pick('Message/' + l, romfs, mods) for l in langs))
     print('size table from: ' + rstb)
     for l in r.stdout.splitlines():
         print('size table: ' + l)
-    print(f'wrote {romfs_out} and {zp}')
+    print(f'wrote {romfs_out}, ' + ' and '.join(p for p, _ in zips))
 
 
 if __name__ == '__main__':

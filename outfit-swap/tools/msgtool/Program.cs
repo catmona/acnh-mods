@@ -4,7 +4,9 @@
 //
 // usage: msgtool <romfs in> <romfs out> <spec.tsv>
 //   spec lines (tab separated): <archive glob, e.g. Message/String_*.sarc.zs> <msbt member> <label> <text> <attribute-from label or ->
-//   in <text>, "\n" is a line break and "\\" a backslash; the text "=keep" keeps an existing label's text.
+//   in <text>, "\n" is a line break and "\\" a backslash; the text "=keep" keeps an existing label's text, and
+//   "=from:<label>" takes that label's text as it is at that line (lines apply in order), so a moved line keeps each
+//   language's own wording.
 //   For an existing label, a given attribute-from label also copies its attributes (in ACNH talk text a prompt's
 //   attribute holds its choice count: 2 x (choices - 1)).
 // For every archive the globs match it writes <romfs out>/<same path> with each label added (or its text replaced), then
@@ -60,11 +62,14 @@ foreach (var (rel, edits) in byArchive)
         var msbt = new MsbtFileReader().Read(new MemoryStream(content.Data));
         if (!msbt.HasLbl1) throw new Exception($"{rel}:{e.Member} has no labels");
         var old = msbt.Messages.FirstOrDefault(m => m.Label == e.Label);
-        var keep = e.Text == "=keep";
+        var text = e.Text;
+        if (text.StartsWith("=from:"))
+            text = (msbt.Messages.FirstOrDefault(m => m.Label == text[6..]) ?? throw new Exception($"{rel}:{e.Member} has no label {text[6..]}")).Text;
+        var keep = text == "=keep";
         if (keep && old == null) throw new Exception($"{rel}:{e.Member} has no label {e.Label} to keep");
         if (old != null)
         {
-            if (!keep) old.Text = e.Text;
+            if (!keep) old.Text = text;
             if (e.AttrFrom != "-")
             {
                 var src = msbt.Messages.FirstOrDefault(m => m.Label == e.AttrFrom) ?? throw new Exception($"{rel}:{e.Member} has no label {e.AttrFrom}");
@@ -73,7 +78,7 @@ foreach (var (rel, edits) in byArchive)
         }
         else
         {
-            var msg = new MsbtMessage { Label = e.Label, Text = e.Text };
+            var msg = new MsbtMessage { Label = e.Label, Text = text };
             if (e.AttrFrom != "-")
             {
                 var src = msbt.Messages.FirstOrDefault(m => m.Label == e.AttrFrom) ?? throw new Exception($"{rel}:{e.Member} has no label {e.AttrFrom}");
@@ -88,7 +93,7 @@ foreach (var (rel, edits) in byArchive)
         content.Data = ms.ToArray();
         // read it back: the label holds our text
         var back = new MsbtFileReader().Read(new MemoryStream(content.Data)).Messages.Single(m => m.Label == e.Label);
-        if (!keep && back.Text != e.Text) throw new Exception($"{rel}:{e.Member}:{e.Label} reads back as {back.Text}");
+        if (!keep && back.Text != text) throw new Exception($"{rel}:{e.Member}:{e.Label} reads back as {back.Text}");
     }
     var outSarc = new MemoryStream();
     new SarcFileWriter { Alignment = ModManagerAlignment() }.Write(sarc, outSarc);
