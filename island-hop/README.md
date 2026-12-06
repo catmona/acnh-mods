@@ -67,7 +67,7 @@ with wrong alignments are a known cause of crashes.
 | File | Change |
 |---|---|
 | `EventFlow/SNPC_doc_50_MysteryTour.bfevfl` | Wilbur's choice becomes a four-way choice; 14 new events (12 with `--free`) after the original ones. Every original byte stays where it was; the new data and a new relocation table are appended. |
-| `Message/TalkSNpc_<language>.sarc.zs` | `doc/SP_doc_51_MysteryTour.msbt`: choice `002_c` becomes "Another island!", "Never mind." moves to `002_d`, and the new lines `031`, `031_a`, `031_b`, `032` and `033`. |
+| `Message/TalkSNpc_<language>.sarc.zs` | `doc/SP_doc_51_MysteryTour.msbt`: choice `002_c` becomes "Another island!", "Never mind." moves to `002_d`, the prompt `002` gets the four-choice attribute (copied from Wilbur's four-choice prompt `042`; its text stays), and the new lines `031`, `031_a`, `031_b`, `032` and `033`. |
 | `System/Resource/ResourceSizeTable.srsizetable` | The entries of the files above raised to fit (never lowered). |
 
 ## How it works
@@ -84,4 +84,18 @@ relocation-table writer rebuilds those 24 files' tables byte for byte.
 
 ## Tested
 
-See the Tested section below the release notes once the device run is in.
+Peanuts Native 0.1.10 on an AYN Thor, ACNH 3.0.3, English (US), Dec 5, 2026, with island hop second in the mod
+order (above Jubbsticks' Additions) and its size-table entries raised in the first size-table mod:
+
+- Started with 2 Nook Miles Tickets. A tour from Orville's counter took 1 (2 to 1).
+- On the island Wilbur's menu showed all four choices, and B put the cursor on "Never mind.".
+- "Another island!", "Let's go!": Wilbur took the second ticket (1 to 0) and flew to a new mystery island with the
+  normal take-off and arrival.
+- On that island, "Another island!" with no ticket gave the "Negative, civilian" line and the player stayed.
+- "I'm ready to go home." flew home to the airport as before.
+- 0 crash lines in the log for the whole run.
+
+Not checked: whether the second island had a different layout. The map app doesn't open on mystery islands, so
+the two islands weren't compared. The island is picked by the same action Orville's tour uses.
+
+Not tested on a Switch (Atmosphere) or with `--free`.
