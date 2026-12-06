@@ -2,8 +2,9 @@
 
     py island-hop/tools/selftest.py work/main-asm/main.bin
 
-First the image: each site holds the vanilla word patch.py names, the cave is zero, and (with keystone) each word is
-its instruction assembled at its address; capstone prints the patched words.
+First the image: each site holds the vanilla word patch.py names; each gap is 12 zero bytes inside main's text segment
+(before TEXT_END, where Peanuts keeps IPS bytes), right after a ret or b and up to a 16-byte function start; and (with
+keystone) each word is its instruction assembled at its address; capstone prints the patched words.
 
 Then a trip, run step by step on two machines, one vanilla and one patched, over made-up game objects: the stages
 (A = [0x4ac3a80], B = [0x4ac3a88], previous = [0x4ac3a78], hash at +0x38), the tour pick G = [0x524f200] (date, id),
@@ -24,11 +25,11 @@ import capstone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from patch import IPS_WORDS, CAVE_CODE, CAVE, STATE, ips_records
+from patch import IPS_WORDS, GAP_CODE, GAPS, TEXT_END, STATE, ips_records
 
 MAIN = 0x8000000                  # where the image is mapped (any page-aligned base; the code is PC-relative)
 HEAP, STUBS, STACK, RET = 0x20000000, 0x21000000, 0x30000000, 0x40000000
-RANGES = [(0x1102000, 0x1108000), (0x121d000, 0x121f000), (0x1264000, 0x1266000), (0x3f06000, 0x3f07000)]
+RANGES = [(0x1101000, 0x1108000), (0x1219000, 0x1226000), (0x1263000, 0x1268000)]   # the code and the gaps
 MYST, KAPPEI, HOME = 0x565b4aba, 0xf4460a9e, 0x1e9f2fa3   # MysteryTourIsland, Kappei's island, some other stage
 STAGE_HASH = 0x758f7eaf          # what 0x5bd550 answers for a stage scene
 BASE_ID = 1                       # [0x524f428]: the first tour id; ids 1-6 have rows 0-5, id 7 has none
@@ -83,6 +84,9 @@ class Machine:
         self.stop_at = {}
         for a, name in ((MAIN + 0x11028e0, 'pick'), (MAIN + 0x1106d5c, 'skip')):
             u.hook_add(UC_HOOK_CODE, self.stopper(name), begin=a, end=a)
+        self.ran = set()                              # gap words run, over the whole trip
+        for g in GAPS:
+            u.hook_add(UC_HOOK_CODE, lambda u, a, size, _: self.ran.add(a - MAIN), begin=MAIN + g, end=MAIN + g + 11)
 
     def q(self, a, *v): self.u.mem_write(a, struct.pack(f'<{len(v)}Q', *v))
     def d(self, a, *v): self.u.mem_write(a, struct.pack(f'<{len(v)}I', *v))
@@ -164,23 +168,27 @@ def check_image(img):
     for a, new, old in IPS_WORDS:
         if img[a:a + 4] != struct.pack('<I', old):
             bad.append(f'main+{a:#x} is {img[a:a+4][::-1].hex()}, not the vanilla {old:08x}')
-    lo, hi = CAVE, CAVE + 4 * len(CAVE_CODE)
-    if img[lo:hi] != bytes(hi - lo): bad.append('the cave is not zero')
-    if any(img[0x3f06df0:0x3f07000]): print('  note: the text tail is not all zero')
+    for a, _, _ in IPS_WORDS + GAP_CODE:
+        if a + 4 > TEXT_END: bad.append(f'main+{a:#x} is past the text segment (Peanuts drops it)')
+    for g in GAPS:
+        prev = struct.unpack_from('<I', img, g - 4)[0]
+        if img[g:g + 12] != bytes(12): bad.append(f'gap main+{g:#x} is not 12 zero bytes')
+        elif not (prev == 0xd65f03c0 or prev >> 26 == 0b000101): bad.append(f'gap main+{g:#x} does not follow a ret or b')
+        elif (g + 12) % 16 or not any(img[g + 12:g + 16]): bad.append(f'gap main+{g:#x} is not padding up to a function')
     try:
         from keystone import Ks, KS_ARCH_ARM64, KS_MODE_LITTLE_ENDIAN
         ks = Ks(KS_ARCH_ARM64, KS_MODE_LITTLE_ENDIAN)
-        for a, w, src in CAVE_CODE:
+        for a, w, src in GAP_CODE:
             enc = bytes(ks.asm(src, a)[0])
             if enc != struct.pack('<I', w): bad.append(f'{a:#x}: {w:08x} is not "{src}" ({enc[::-1].hex()})')
-        n = len(CAVE_CODE)
+        n = len(GAP_CODE)
     except ImportError:
         n = 0
     cs = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM)
     for a, new, old in IPS_WORDS:
         i = next(cs.disasm(struct.pack('<I', new), a))
         print(f'  main+{a:#x}: {old:08x} -> {new:08x}  {i.mnemonic} {i.op_str}')
-    print(f'  cave main+{CAVE:#x}-{CAVE + 4 * len(CAVE_CODE):#x}: {len(CAVE_CODE)} words'
+    print(f'  {len(GAP_CODE)} words in {len(GAPS)} gaps, main+{min(GAPS):#x}-{max(GAPS) + 12:#x}'
           + (f', all {n} match keystone' if n else ' (no keystone: not re-assembled)'))
     return bad
 
@@ -254,8 +262,15 @@ def main():
         diff = ' (differs from vanilla: a hop)' if want_v != want_p else ''
         print(f'  {"ok  " if not errs else "FAIL"} {name}: {rp}{diff}' + ''.join(f'; {e}' for e in errs))
     total = len(steps)
+    unrun = sorted({a for a, _, _ in GAP_CODE} - pat.ran)
+    stray = sorted(pat.ran - {a for a, _, _ in GAP_CODE})
+    print(f'  gap words run: {len(GAP_CODE) - len(unrun)}/{len(GAP_CODE)}'
+          + (f'; never run: {", ".join(f"{a:#x}" for a in unrun)}' if unrun else '')
+          + (f'; FAIL ran a gap word that is not ours: {", ".join(f"{a:#x}" for a in stray)}' if stray else ''))
+    if van.ran: print(f'  FAIL vanilla ran gap words: {sorted(van.ran)}')
+    good = ok == total and not bad and not unrun and not stray and not van.ran
     print(f'trip: {ok}/{total} steps pass; image: {"ok" if not bad else f"{len(bad)} problems"}')
-    sys.exit(0 if ok == total and not bad else 1)
+    sys.exit(0 if good else 1)
 
 
 if __name__ == '__main__':

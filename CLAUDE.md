@@ -4,7 +4,7 @@ Own ACNH 3.0.3 mods (main build ff1d1c05670db6021c85b624a710b963, title 01006F80
 
 ## Layout
 - `fast-pickup/` (tools/build.py, asb407.py, selftest.py): data-only, edits `AnimationSequence/CharaCommon.root.asb` from your dump; released (zips hold the edited file, built from 3.0.3).
-- `island-hop/` (tools/patch.py, evfl.py, selftest.py): Wilbur's flow + text + size table from your dump, plus an IPS (3 branch words, own code in main's text tail 0x3f06e00, bss 0x5a05e00) so a hop rebuilds the island; faints keep it as vanilla. Messages via outfit-swap/tools/msgtool (.NET 8).
+- `island-hop/` (tools/patch.py, evfl.py, selftest.py): Wilbur's flow + text + size table from your dump, plus an IPS (3 branch words, own code in 14 12-byte zero gaps inside main's text, bss 0x5a05e00; never write past TEXT_END 0x3f06df0: Peanuts drops those bytes, 1.0 crashed tours so) so a hop rebuilds the island; faints keep it as vanilla. Messages via outfit-swap/tools/msgtool (.NET 8).
 - `fish-sight/` (tools/build.py): FishStatusParam SearchRadius all 4 + StaticParam.pack FishFieldActor sight angle 180 (full circle; data edits in place) + a two-word IPS at 0x12b9fd0 and 0x12b9f68 (fish never flee from the alarm meter or a scary player; only swimming still scares them); StaticParam.pack is whole-file shared with ACNH Combined, so personal builds use the winning mod's copy.
 - `memory-fix/` (make_memfix.py), `outfit-swap/tools/` (build.py, selftest.py, tables.py, modkit.py, qol_bindings.py), `movable-rocks/` (src/mr.c, tools/build.py, selftest.py, tables.py): the code mods, each with its README.
 - `work/` is local only: `work/main-asm/` holds analysis scripts (acnh.py, xref.py, make_listing.py, q.py) and a vanilla `main.bin`/`main.s`; `work/bcsv/`.

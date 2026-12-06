@@ -16,8 +16,8 @@ Writes <out>/romfs/ (the same paths, edited), <out>/<build id>.ips (the code par
 
 The code part (IPS_WORDS, CAVE_CODE): the game keeps the current island when one mystery island stage follows another
 (that is how it reloads the island you are on, after fainting for one), so a hop would land on the same island again.
-Three branch words of our own send three spots to 34 instructions of our own in the zero padding at the end of main's
-text: the island build notes which tour it built (the tour's date and id), and when a mystery island scene ends on
+Three branch words of our own send three spots to 40 instructions of our own in 14 of the 12-byte zero gaps between
+functions in main's text: the island build notes which tour it built (the tour's date and id), and when a mystery island scene ends on
 the way to another one, the island is let go (and the next scene builds the picked one, with a new visitor) only if
 the tour is no longer the one it was built from. Every other change of scene runs the game's own code as before.
 tools/selftest.py runs it in unicorn over the user's main.
@@ -45,66 +45,88 @@ BUILD_ID = 'ff1d1c05670db6021c85b624a710b963'   # main 3.0.3; the IPS file name,
 # and the tour is not a May Day one; the next scene's setup (0x121daa0) then reuses it and never builds the island the
 # hop picked. The villager pick (0x11027c0) skips itself the same way (previous stage == current == mystery).
 # The tour pick lives in G = [0x524f200]: +0 its date (8 bytes), +8 its id (u16); Wilbur's SelectMysteryTour writes it.
-CAVE = 0x3f06e00          # in the 0x210 zero bytes at the end of main's text (0x3f06df0-0x3f07000)
-STATE = 0x5a05e00         # main's bss slack (zero at load): +0 the built tour's date, +8 its id, +0x10 the hop flag
-REC, REL, VIL = CAVE, CAVE + 0x20, CAVE + 0x64
-# (main offset, new word, the vanilla word it replaces): branches of our own into the cave
+TEXT_END = 0x3f06df0      # main's text segment ends here (NSO header); IPS bytes past it are not code everywhere:
+                          # Peanuts writes the patched main back segment by segment and drops them (1.0 crashed so)
+STATE = 0x5a05e00         # main's bss slack (zero at load; MOD0 bss ends 0x5a05a18, the image 0x5a06000, Peanuts' key
+                          # page starts at 0x5a08000): +0 the built tour's date, +8 its id, +0x10 the hop flag
+# The code lives in 12-byte zero gaps inside main's text: the padding between a function's last branch or ret and the
+# next function's 16-byte start. Each gap holds up to 3 instructions and ends with a b to the next gap (or back into
+# the game), so the padding is never run into. Picked from 8,240 such gaps (no branch, adr or relocation into them,
+# none of the words Peanuts' 30 and 60 fps rewrites change, clear of QoL Enhancements' 151 checked sites, outfit swap,
+# movable rocks, the memory fix and fish sight), each routine's near its site so the conditional branches reach.
+REC_GAPS = (0x1263fa4, 0x12636c4, 0x1266404, 0x1267194)
+REL_GAPS = (0x121d9c4, 0x121fda4, 0x121cbe4, 0x12201f4, 0x121c014, 0x1219344, 0x1225d54)
+VIL_GAPS = (0x1101aa4, 0x11021a4, 0x1101734)
+GAPS = REC_GAPS + REL_GAPS + VIL_GAPS
+# (main offset, new word, the vanilla word it replaces): branches of our own into the first gap of each routine
 IPS_WORDS = [
-    (0x1264cd4, 0x94b2884b, 0x97fef487),   # bl 0x1221ef0 (the island build) -> bl REC
-    (0x121df44, 0x14b3a3b7, 0x54000621),   # b.ne 0x121e008 (B is not the mystery island) -> b REL
-    (0x11028dc, 0x14b81162, 0x54022400),   # b.eq 0x1106d5c (skip the villager pick) -> b VIL
+    (0x1264cd4, 0x97fffcb4, 0x97fef487),   # bl 0x1221ef0 (the island build) -> bl REC (0x1263fa4)
+    (0x121df44, 0x17fffea0, 0x54000621),   # b.ne 0x121e008 (B is not the mystery island) -> b REL (0x121d9c4)
+    (0x11028dc, 0x17fffc72, 0x54022400),   # b.eq 0x1106d5c (skip the villager pick) -> b VIL (0x1101aa4)
 ]
-# (main offset, word, its instruction): written over zeros. x9-x14 are free at each spot (written before any read on
-# every path on), flags are kept where the game's next instructions read them.
-CAVE_CODE = [
+# (main offset, word, its instruction): written over the gaps' zeros. x9-x14 are free at each spot (written before any
+# read on every path on), flags are kept where the game's next instructions read them.
+GAP_CODE = [
     # REC, called in place of the build: note G's date and id in STATE, then the build as before
-    (0x3f06e00, 0xb0009a49, 'adrp x9, 0x524f000'),
-    (0x3f06e04, 0xf9410129, 'ldr x9, [x9, #0x200]'),
-    (0x3f06e08, 0xf940012a, 'ldr x10, [x9]'),
-    (0x3f06e0c, 0x7940112b, 'ldrh w11, [x9, #8]'),
-    (0x3f06e10, 0xf000d7ec, 'adrp x12, 0x5a05000'),
-    (0x3f06e14, 0x9138018c, 'add x12, x12, #0xe00'),
-    (0x3f06e18, 0xa9002d8a, 'stp x10, x11, [x12]'),
-    (0x3f06e1c, 0x174c6c35, 'b 0x1221ef0'),
+    (0x1263fa4, 0x9001ff69, 'adrp x9, 0x524f000'),
+    (0x1263fa8, 0xf9410129, 'ldr x9, [x9, #0x200]'),
+    (0x1263fac, 0x17fffdc6, 'b 0x12636c4'),
+    (0x12636c4, 0xf940012a, 'ldr x10, [x9]'),
+    (0x12636c8, 0x7940112b, 'ldrh w11, [x9, #8]'),
+    (0x12636cc, 0x14000b4e, 'b 0x1266404'),
+    (0x1266404, 0xf0023cec, 'adrp x12, 0x5a05000'),
+    (0x1266408, 0xf907018a, 'str x10, [x12, #0xe00]'),
+    (0x126640c, 0x14000362, 'b 0x1267194'),
+    (0x1267194, 0xf907058b, 'str x11, [x12, #0xe08]'),
+    (0x1267198, 0x17feeb56, 'b 0x1221ef0'),
     # REL, at the release once A is the mystery island (flags: B compared with it): clear the hop flag; B not the
     # mystery island -> the game's path; G as built -> the game's path (keep, or free a May Day tour);
     # G changed (a hop) -> set the hop flag and free the island
-    (0x3f06e20, 0xf000d7ea, 'adrp x10, 0x5a05000'),
-    (0x3f06e24, 0x9138014a, 'add x10, x10, #0xe00'),
-    (0x3f06e28, 0x3900415f, 'strb wzr, [x10, #0x10]'),
-    (0x3f06e2c, 0x54000040, 'b.eq 0x3f06e34'),
-    (0x3f06e30, 0x174c5c76, 'b 0x121e008'),
-    (0x3f06e34, 0xb0009a49, 'adrp x9, 0x524f000'),
-    (0x3f06e38, 0xf9410129, 'ldr x9, [x9, #0x200]'),
-    (0x3f06e3c, 0xf940012b, 'ldr x11, [x9]'),
-    (0x3f06e40, 0x7940112c, 'ldrh w12, [x9, #8]'),
-    (0x3f06e44, 0xa940394d, 'ldp x13, x14, [x10]'),
-    (0x3f06e48, 0xeb0d017f, 'cmp x11, x13'),
-    (0x3f06e4c, 0xfa4e0180, 'ccmp x12, x14, #0, eq'),
-    (0x3f06e50, 0x54000041, 'b.ne 0x3f06e58'),
-    (0x3f06e54, 0x174c5c3d, 'b 0x121df48'),
-    (0x3f06e58, 0x5280002b, 'mov w11, #1'),
-    (0x3f06e5c, 0x3900414b, 'strb w11, [x10, #0x10]'),
-    (0x3f06e60, 0x174c5ca4, 'b 0x121e0f0'),
+    (0x121d9c4, 0x90023f4a, 'adrp x10, 0x5a05000'),
+    (0x121d9c8, 0x3938415f, 'strb wzr, [x10, #0xe10]'),
+    (0x121d9cc, 0x140008f6, 'b 0x121fda4'),
+    (0x121fda4, 0x54ff1321, 'b.ne 0x121e008'),
+    (0x121fda8, 0x90020189, 'adrp x9, 0x524f000'),
+    (0x121fdac, 0x17fff38e, 'b 0x121cbe4'),
+    (0x121cbe4, 0xf9410129, 'ldr x9, [x9, #0x200]'),
+    (0x121cbe8, 0xf940012b, 'ldr x11, [x9]'),
+    (0x121cbec, 0x14000d82, 'b 0x12201f4'),
+    (0x12201f4, 0x7940112c, 'ldrh w12, [x9, #8]'),
+    (0x12201f8, 0xf947014d, 'ldr x13, [x10, #0xe00]'),
+    (0x12201fc, 0x17ffef86, 'b 0x121c014'),
+    (0x121c014, 0xf947054e, 'ldr x14, [x10, #0xe08]'),
+    (0x121c018, 0xeb0d017f, 'cmp x11, x13'),
+    (0x121c01c, 0x17fff4ca, 'b 0x1219344'),
+    (0x1219344, 0xfa4e0180, 'ccmp x12, x14, #0, eq'),
+    (0x1219348, 0x54026000, 'b.eq 0x121df48'),
+    (0x121934c, 0x14003282, 'b 0x1225d54'),
+    (0x1225d54, 0x5280002b, 'mov w11, #1'),
+    (0x1225d58, 0x3938414b, 'strb w11, [x10, #0xe10]'),
+    (0x1225d5c, 0x17ffe0e5, 'b 0x121e0f0'),
     # VIL, at the villager pick's same-stage test (flags: current stage compared with the previous one): not the
     # same -> the pick as before; the same and the hop flag set -> clear it and pick; else skip, as the game does
-    (0x3f06e64, 0x54000040, 'b.eq 0x3f06e6c'),
-    (0x3f06e68, 0x1747ee9e, 'b 0x11028e0'),
-    (0x3f06e6c, 0xf000d7e8, 'adrp x8, 0x5a05000'),
-    (0x3f06e70, 0x91380108, 'add x8, x8, #0xe00'),
-    (0x3f06e74, 0x39404109, 'ldrb w9, [x8, #0x10]'),
-    (0x3f06e78, 0x34000069, 'cbz w9, 0x3f06e84'),
-    (0x3f06e7c, 0x3900411f, 'strb wzr, [x8, #0x10]'),
-    (0x3f06e80, 0x1747ee98, 'b 0x11028e0'),
-    (0x3f06e84, 0x1747ffb6, 'b 0x1106d5c'),
+    (0x1101aa4, 0x540071e1, 'b.ne 0x11028e0'),
+    (0x1101aa8, 0x90024828, 'adrp x8, 0x5a05000'),
+    (0x1101aac, 0x140001be, 'b 0x11021a4'),
+    (0x11021a4, 0x39784109, 'ldrb w9, [x8, #0xe10]'),
+    (0x11021a8, 0x34025da9, 'cbz w9, 0x1106d5c'),
+    (0x11021ac, 0x17fffd62, 'b 0x1101734'),
+    (0x1101734, 0x3938411f, 'strb wzr, [x8, #0xe10]'),
+    (0x1101738, 0x1400046a, 'b 0x11028e0'),
 ]
-assert [a for a, _, _ in CAVE_CODE] == list(range(CAVE, CAVE + 4 * len(CAVE_CODE), 4))
+# every word sits in one gap, every gap is used, and nothing is written past the text segment
+assert all(any(g <= a < g + 12 for g in GAPS) for a, _, _ in GAP_CODE)
+assert all(any(g == a for a, _, _ in GAP_CODE) for g in GAPS) and len(set(GAPS)) == len(GAPS)
+assert all(a + 4 <= TEXT_END for a, _, _ in IPS_WORDS + GAP_CODE)
 
 
 def ips_records():
-    """[(main offset, bytes)]: each site word, and the cave as one run."""
-    return ([(a, struct.pack('<I', w)) for a, w, _ in IPS_WORDS]
-            + [(CAVE, b''.join(struct.pack('<I', w) for _, w, _ in CAVE_CODE))])
+    """[(main offset, bytes)]: each site word, and each gap's words as one run."""
+    runs = {}
+    for a, w, _ in GAP_CODE:
+        g = next(g for g in GAPS if g <= a < g + 12)
+        runs[g] = runs.get(g, b'') + struct.pack('<I', w)
+    return [(a, struct.pack('<I', w)) for a, w, _ in IPS_WORDS] + sorted(runs.items())
 
 
 def ips32(recs):

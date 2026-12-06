@@ -95,7 +95,7 @@ with wrong alignments are a known cause of crashes.
 | `EventFlow/SNPC_doc_50_MysteryTour.bfevfl` | Wilbur's choice becomes a four-way choice; 14 new events (12 with `--free`) after the original ones. Every original byte stays where it was; the new data and a new relocation table are appended. |
 | `Message/TalkSNpc_<language>.sarc.zs` | `doc/SP_doc_51_MysteryTour.msbt`: choice `002_c` becomes "Another island!", "Never mind." moves to `002_d` (each language's own text), the prompt `002` gets the four-choice attribute (copied from Wilbur's four-choice prompt `042`; its text stays), and the new lines `031`, `031_a`, `031_b`, `032` and `033`. |
 | `System/Resource/ResourceSizeTable.srsizetable` | The entries of the files above raised to fit (never lowered). |
-| `exefs_patches/island-hop/ff1d1c05670db6021c85b624a710b963.ips` | The code part (below): 3 words of `main` become branches of our own (`0x1264cd4`, `0x121df44`, `0x11028dc`), 34 instructions of our own go in the zero padding at the end of `main`'s code (`0x3f06e00-0x3f06e87`), and it keeps 17 bytes of state in unused data (`0x5a05e00-0x5a05e10`). |
+| `exefs_patches/island-hop/ff1d1c05670db6021c85b624a710b963.ips` | The code part (below): 3 words of `main` become branches of our own (`0x1264cd4`, `0x121df44`, `0x11028dc`), 40 instructions of our own go in 14 of the 12-byte zero gaps between functions inside `main`'s code (`0x1101734-0x12671a0`, listed in `patch.py`), and it keeps 17 bytes of state in unused data (`0x5a05e00-0x5a05e10`). |
 
 ## How it works
 
@@ -118,7 +118,16 @@ picked a new tour. The code part tells the two cases apart:
 - Everything else (fainting, going home, Kapp'n's boat, May Day) runs the game's own code unchanged.
 
 `tools/selftest.py` runs the game's own release, build call and villager test in unicorn with and without the
-patch, over a whole trip: hop, faint, home and back, May Day, Kapp'n. Only a hop may act differently.
+patch, over a whole trip: hop, faint, home and back, May Day, Kapp'n. Only a hop may act differently, and every
+instruction of the code part has to run at least once. It also checks that each gap is zero padding inside `main`'s
+code segment, right after a `ret` or `b`.
+
+**Where the code goes.** The code sits in the small zero gaps the compiler leaves between functions, 12 bytes each,
+chained by branches, and only in gaps nothing in the game branches to. They are clear of the words Peanuts' 30 and
+60 fps rewrites change and of QoL Enhancements, outfit swap, movable rocks, the memory fix and fish sight. Version 1.0
+put it in the zero bytes after the end of `main`'s code segment instead. Peanuts writes the patched `main` back one
+segment at a time and leaves those bytes out, so on Peanuts the first island build of a tour jumped into nothing and
+the game crashed as a tour started. 1.1 keeps every byte inside the code segment.
 
 `tools/evfl.py` reads BFEVFL files and prints them as text (`py island-hop/tools/evfl.py <file>`); its dictionary
 builder rebuilds all 1,112 dictionaries in the 24 Wilbur and Orville flows byte for byte, and the patcher's
