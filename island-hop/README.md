@@ -148,9 +148,14 @@ order (above Jubbsticks' Additions) and its size-table entries raised in the fir
 
 That run had only the flow, and the hop landed on the same island again, which is how the code part came about.
 A first code patch freed the island on every mystery-to-mystery reload; it hopped to a new island but would also
-have reset the island after a faint, so it was replaced by the current one. With the current one, on the Thor (Dec
-5, 2026, owner driving): an Orville tour, then hops with Wilbur, each to a different island; home by plane after;
-no crash.
+have reset the island after a faint, so it was replaced by the current code. Those Dec 5 hops to new islands ran
+on that first patch: the current one was copied to the Thor after the last rebuild that day, so it first ran on Dec
+6, and with 1.0's layout a tour crashed as it started (above, under How it works).
+
+Version 1.1, on the Thor (Dec 6, 2026, Peanuts Native 0.1.10, the owner's full mod set, island hop's code part
+at order 11 of 15), after Rebuild with mods: the island loaded, an Orville tour landed on a mystery island (the
+step that crashed with 1.0), a hop with Wilbur landed on a different island, and "I'm ready to go home." flew home
+to the airport. 0 crash lines in the log for the whole run.
 
 The run used a patcher build on top of Jubbsticks' Additions' message archives. The release zips have the same
 flow file, byte for byte, with the message archives built from the game's own. Not tested: the release zips
