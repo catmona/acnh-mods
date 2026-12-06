@@ -35,6 +35,7 @@ VANILLA_SIZE = 12184
 
 # (label, text, attributes copied from)
 MESSAGES = [
+    ('002', '=keep', '042'),   # the prompt's attribute is its choice count; 042 is Wilbur's own 4-choice prompt
     ('002_d', 'Never mind.', '002_c'),            # the old third choice moves to fourth
     ('002_c', 'Another island!', '002_c'),
     ('031', 'Another mystery island? Roger!\nThat flight plan runs one Nook\nMiles Ticket. Ready for takeoff?', '003'),
@@ -194,7 +195,7 @@ def patch_flow(data, free=False):
     if not free:
         new['HopCheckTicket'] = ('switch', sa, qry['EventFlowQueryHasTargetItem'],
                                  w.container([('NeedNum', I, 1), ('ItemUniqueId', I, TICKET)]),
-                                 [(0, ix['HopNoTicket']), (1, ix['HopAsk'])])
+                                 [(0, ix['HopAsk']), (1, ix['HopNoTicket'])])   # 0 = has it, as in the game's flows
         new['HopNoTicket'] = ('action', npc, npc_act['EventFlowActionOpenMessageWindow'], msg('032', False), END)
     new['HopAsk'] = ('action', npc, npc_act['EventFlowActionOpenMessageWindow'], msg('031', False), ix['HopChoice'])
     new['HopChoice'] = ('switch', sa, qry['EventFlowQueryGeneralTalkChoice2'], 0,
