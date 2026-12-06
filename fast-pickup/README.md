@@ -3,6 +3,8 @@
 A data mod for ACNH 3.0.3 that makes picking items up off the ground faster: the bend-down and put-away animations
 play at twice their speed.
 
+<img src="../docs/img/fast-pickup.gif" alt="The same pickup without the mod (1.27 s) and with it (0.91 s)" width="540">
+
 > [!NOTE]
 > **How this was made:** Claude (Anthropic's AI, through Claude Code) found the animation data, wrote the build tools
 > and the docs. I decided what to build and tested it on my AYN Thor, but I haven't reviewed the code line by line,
@@ -19,10 +21,9 @@ play at twice their speed.
 
 ## Install
 
-Build it (below): it is made from your own game's file, so there is no download.
-
-The build writes two zips with the same file: `fast-pickup.zip` (Atmosphere layout) and `fast-pickup-emulators.zip`
-(one mod folder).
+Download it from the [Fast pickup 1.0 release](https://github.com/catmona/acnh-mods/releases/tag/fast-pickup-v1.0) or
+build it from your own game's file (below). There are two zips with the same file: `fast-pickup.zip` (Atmosphere layout) and
+`fast-pickup-emulators.zip` (one mod folder).
 
 - **Peanuts Native (Android):** add `fast-pickup.zip` as a mod for ACNH (long-press ACNH, Mods & Cheats > Add > A
   file). It has no code, so Peanuts needs no rebuild; it applies at the next game start.
@@ -79,9 +80,12 @@ Jubbsticks' additions, ACNH Combined, memory fix, movable rocks, outfit swap), D
   of the animations) is unchanged, which is why the whole pickup is not half as long.
 - **Frame rate:** 29.9 game frames a second with and without the mod (Peanuts' log, Game owned cap).
 - **Crashes:** none; 0 crash lines in the log in either run.
+- **QoL Enhancements' hold Y:** with the mod on, holding Y while walking along a row of dropped items still picked
+  them up one after another, each with the faster animation (tested by hand; 29.9 game frames a second, 0 crash lines).
 - Added through Peanuts' Mods & Cheats > Add > A file, it applied at the next start with no rebuild.
 
-Not tested yet: QoL's hold-Y chaining over several items, plucking a weed or flower, Switch and emulators.
+Not tested yet: plucking a weed or flower (it uses the same edit, on the `Pickup_PluckBottom` / `Pickup_PluckUpper`
+animations), Switch and emulators.
 
 ## Limits
 
@@ -94,7 +98,7 @@ Not tested yet: QoL's hold-Y chaining over several items, plucking a weed or flo
 
 ## Build
 
-You need Python 3 and your own ACNH 3.0.3 file `romfs/AnimationSequence/CharaCommon.root.asb` (from your dump of
+You don't need to build it to use it: the release has the zips. To build it yourself, you need Python 3 and your own ACNH 3.0.3 file `romfs/AnimationSequence/CharaCommon.root.asb` (from your dump of
 the game).
 
 ```
@@ -112,7 +116,7 @@ It writes `out/romfs/AnimationSequence/CharaCommon.root.asb`, `out/fast-pickup.z
   bytes changed, every other node links as before, each pickup animation links its own event and the right
   FrameController, the borrowed slots are constant, and an already-edited or other-version file is refused.
 
-The repo holds no game files: the build reads yours.
+The repo holds no game files: the build reads yours. The release zips hold the edited file, built from 3.0.3.
 
 ## Credits
 

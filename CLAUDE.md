@@ -1,10 +1,10 @@
 # acnh-mods
 
-Own ACNH 3.0.3 mods (main build ff1d1c05670db6021c85b624a710b963, title 01006F8002326000) for Peanuts Native (Android, AYN Thor) and Atmosphere. No game files in the repo (README.md). All three mods are released (README.md, `gh release list`); HANDOFF.md is a local note from Dec 1 and older than the releases.
+Own ACNH 3.0.3 mods (main build ff1d1c05670db6021c85b624a710b963, title 01006F8002326000) for Peanuts Native (Android, AYN Thor) and Atmosphere. No game files in the repo (README.md). All four mods are released (README.md, `gh release list`); HANDOFF.md is a local note from Dec 1 and older than the releases.
 
 ## Layout
-- `fast-pickup/` (tools/build.py, asb407.py, selftest.py): data-only, edits `AnimationSequence/CharaCommon.root.asb` from your dump; built and Thor-tested, not released.
-- `memory-fix/` (make_memfix.py), `outfit-swap/tools/` (build.py, selftest.py, tables.py, modkit.py, qol_bindings.py), `movable-rocks/` (src/mr.c, tools/build.py, selftest.py, tables.py): the three released mods, each with its README.
+- `fast-pickup/` (tools/build.py, asb407.py, selftest.py): data-only, edits `AnimationSequence/CharaCommon.root.asb` from your dump; released (zips hold the edited file, built from 3.0.3).
+- `memory-fix/` (make_memfix.py), `outfit-swap/tools/` (build.py, selftest.py, tables.py, modkit.py, qol_bindings.py), `movable-rocks/` (src/mr.c, tools/build.py, selftest.py, tables.py): the code mods, each with its README.
 - `work/` is local only: `work/main-asm/` holds analysis scripts (acnh.py, xref.py, make_listing.py, q.py) and a vanilla `main.bin`/`main.s`; `work/bcsv/`.
 
 ## Build (usage lines are in each script's docstring)

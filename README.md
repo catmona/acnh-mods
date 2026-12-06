@@ -1,9 +1,10 @@
 # ACNH mods
 
-Small code mods for Animal Crossing: New Horizons, made to run on Peanuts Native (Android) and on a modded Switch
+Small mods for Animal Crossing: New Horizons, made to run on Peanuts Native (Android) and on a modded Switch
 (Atmosphere), and written to also load on Ryujinx and the yuzu-family emulators.
 
-They are for **ACNH 3.0.3 only** (main build `ff1d1c05670db6021c85b624a710b963`). On any other version they do nothing.
+They are for **ACNH 3.0.3 only** (main build `ff1d1c05670db6021c85b624a710b963`). On any other version the code mods do nothing; fast pickup holds a 3.0.3 game file, so leave it off
+on other versions.
 
 > [!NOTE]
 > **How this was made:** Claude (Anthropic's AI, through Claude Code) wrote the mods, the build tools and the docs. I
@@ -38,6 +39,17 @@ on your own island. A carried rock vanishes at the 5 AM day change.
 Download: `movable-rocks.zip` (Peanuts, Switch) or `movable-rocks-emulators.zip` (Ryujinx, Eden and friends). The
 optional `movable-rocks-tables.zip` holds its table edits for the ACNH Mod Manager. [Read more](movable-rocks/).
 
+## Fast pickup
+
+Picking things up off the ground is faster: the bend-down and put-away animations play at twice their speed, so a
+pickup takes 0.91 s instead of 1.27 s. QoL Enhancements' hold Y still picks up item after item, each one faster. It is
+a data-only mod (no code), so it works next to any code mod and Peanuts needs no rebuild for it.
+
+<img src="docs/img/fast-pickup.gif" alt="The same pickup without the mod (1.27 s) and with it (0.91 s)" width="540">
+
+Download: `fast-pickup.zip` (Peanuts, Switch) or `fast-pickup-emulators.zip` (Ryujinx, Eden and friends).
+[Read more](fast-pickup/).
+
 ## Memory fix
 
 Bigger mods like Jubbsticks' Additions can crash the game, at the title or when you enter a building, because the
@@ -49,21 +61,22 @@ Download: `acnh-memory-fix-peanuts.zip`. [Read more](memory-fix/).
 
 Get the zips from [Releases](https://github.com/catmona/acnh-mods/releases). Each mod's own page has the full steps.
 
-| Platform | Outfit swap | Movable rocks | Memory fix |
-| --- | --- | --- | --- |
-| **Peanuts Native (Android)** | Add `outfit-swap.zip` as a mod for ACNH. | Add `movable-rocks.zip` as a mod for ACNH. Peanuts rebuilds the game's code once. | Add `acnh-memory-fix-peanuts.zip` as a mod for ACNH. |
-| **Switch (Atmosphere)** | Unzip `outfit-swap.zip` to the root of your SD card. | Unzip `movable-rocks.zip` to the root of your SD card. | Unzip `acnh-memory-fix-peanuts.zip` to the root of your SD card. |
-| **Ryujinx** | Right-click the game, Open Mods Directory, unzip `outfit-swap-emulators.zip` there. Clear the PPTC cache if the mod doesn't start. | Right-click the game, Open Mods Directory, unzip `movable-rocks-emulators.zip` there. Clear the PPTC cache once. | No emulator zip yet. |
-| **Eden, Citron, yuzu and the like** | Right-click the game, Open Mod Data Location, unzip `outfit-swap-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `movable-rocks-emulators.zip` there. Tick it under Add-Ons. | No emulator zip yet. |
+| Platform | Outfit swap | Movable rocks | Fast pickup | Memory fix |
+| --- | --- | --- | --- | --- |
+| **Peanuts Native (Android)** | Add `outfit-swap.zip` as a mod for ACNH. | Add `movable-rocks.zip` as a mod for ACNH. Peanuts rebuilds the game's code once. | Add `fast-pickup.zip` as a mod for ACNH. No rebuild. | Add `acnh-memory-fix-peanuts.zip` as a mod for ACNH. |
+| **Switch (Atmosphere)** | Unzip `outfit-swap.zip` to the root of your SD card. | Unzip `movable-rocks.zip` to the root of your SD card. | Unzip `fast-pickup.zip` to the root of your SD card. | Unzip `acnh-memory-fix-peanuts.zip` to the root of your SD card. |
+| **Ryujinx** | Right-click the game, Open Mods Directory, unzip `outfit-swap-emulators.zip` there. Clear the PPTC cache if the mod doesn't start. | Right-click the game, Open Mods Directory, unzip `movable-rocks-emulators.zip` there. Clear the PPTC cache once. | Right-click the game, Open Mods Directory, unzip `fast-pickup-emulators.zip` there. | No emulator zip yet. |
+| **Eden, Citron, yuzu and the like** | Right-click the game, Open Mod Data Location, unzip `outfit-swap-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `movable-rocks-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `fast-pickup-emulators.zip` there. Tick it under Add-Ons. | No emulator zip yet. |
 
 On Peanuts, long-press ACNH, then go to **Mods & Cheats > Add > A file** and pick the zip. Any code patch makes Peanuts
 build a modded variant of the game, which takes a few minutes the first time. After updating a mod, press **Rebuild with
 mods** at the bottom of the Mods page.
 
-All three work next to each other and next to QoL Enhancements: outfit swap uses the exefs slot `subsdk7`, movable rocks
-`subsdk8`, QoL Enhancements `subsdk6`, and the memory fix is only a patch.
+All four work next to each other and next to QoL Enhancements: outfit swap uses the exefs slot `subsdk7`, movable rocks
+`subsdk8`, QoL Enhancements `subsdk6`, the memory fix is only a patch, and fast pickup is one animation file no other
+common mod ships.
 
-**What was tested:** only Peanuts Native, on an AYN Thor (last on 0.1.10, all three together with QoL Enhancements,
+**What was tested:** only Peanuts Native, on an AYN Thor (last on 0.1.10, all four together with QoL Enhancements,
 Jubbsticks' Additions and ACNH Combined). The Switch and emulator steps follow how Atmosphere and the
 emulators load mods: I read the mod loaders of Atmosphere, Ryujinx, Eden and Citron and they take both the patch
 format and the extra code module these mods use. yuzu and Sudachi share that loader code, but I couldn't read their
