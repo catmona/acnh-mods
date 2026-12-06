@@ -42,7 +42,7 @@ optional `movable-rocks-tables.zip` holds its table edits for the ACNH Mod Manag
 
 On a Nook Miles mystery island, Wilbur can fly you straight to another one: his menu gets **Another island!**, and
 for one Nook Miles Ticket you're off to a new island without going home first. Without a ticket he says so and you
-stay. Going home works as before.
+stay. Going home works as before, and so does fainting: you wake up on the same island.
 
 Download: `island-hop.zip` (Peanuts, Switch) or `island-hop-emulators.zip` (Ryujinx, Eden and friends). If another
 mod of yours changes villager or NPC talk text (Jubbsticks' Additions does), build it from your own files with its
@@ -61,9 +61,9 @@ Get the zips from [Releases](https://github.com/catmona/acnh-mods/releases). Eac
 
 | Platform | Outfit swap | Movable rocks | Island hop | Memory fix |
 | --- | --- | --- | --- | --- |
-| **Peanuts Native (Android)** | Add `outfit-swap.zip` as a mod for ACNH. | Add `movable-rocks.zip` as a mod for ACNH. Peanuts rebuilds the game's code once. | Add `island-hop.zip` as a mod for ACNH, above any mod with the same files. | Add `acnh-memory-fix-peanuts.zip` as a mod for ACNH. |
+| **Peanuts Native (Android)** | Add `outfit-swap.zip` as a mod for ACNH. | Add `movable-rocks.zip` as a mod for ACNH. Peanuts rebuilds the game's code once. | Add `island-hop.zip` as a mod for ACNH, above any mod with the same files. Peanuts rebuilds the game's code once. | Add `acnh-memory-fix-peanuts.zip` as a mod for ACNH. |
 | **Switch (Atmosphere)** | Unzip `outfit-swap.zip` to the root of your SD card. | Unzip `movable-rocks.zip` to the root of your SD card. | Unzip `island-hop.zip` to the root of your SD card. | Unzip `acnh-memory-fix-peanuts.zip` to the root of your SD card. |
-| **Ryujinx** | Right-click the game, Open Mods Directory, unzip `outfit-swap-emulators.zip` there. Clear the PPTC cache if the mod doesn't start. | Right-click the game, Open Mods Directory, unzip `movable-rocks-emulators.zip` there. Clear the PPTC cache once. | Right-click the game, Open Mods Directory, unzip `island-hop-emulators.zip` there. | No emulator zip yet. |
+| **Ryujinx** | Right-click the game, Open Mods Directory, unzip `outfit-swap-emulators.zip` there. Clear the PPTC cache if the mod doesn't start. | Right-click the game, Open Mods Directory, unzip `movable-rocks-emulators.zip` there. Clear the PPTC cache once. | Right-click the game, Open Mods Directory, unzip `island-hop-emulators.zip` there. Clear the PPTC cache once. | No emulator zip yet. |
 | **Eden, Citron, yuzu and the like** | Right-click the game, Open Mod Data Location, unzip `outfit-swap-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `movable-rocks-emulators.zip` there. Tick it under Add-Ons. | Right-click the game, Open Mod Data Location, unzip `island-hop-emulators.zip` there. Tick it under Add-Ons. | No emulator zip yet. |
 
 On Peanuts, long-press ACNH, then go to **Mods & Cheats > Add > A file** and pick the zip. Any code patch makes Peanuts
@@ -71,8 +71,9 @@ build a modded variant of the game, which takes a few minutes the first time. Af
 mods** at the bottom of the Mods page.
 
 They all work next to each other and next to QoL Enhancements: outfit swap uses the exefs slot `subsdk7`, movable rocks
-`subsdk8`, QoL Enhancements `subsdk6`, the memory fix is only a patch, and island hop changes only game data (Wilbur's
-flow, his text and the size table; its page says which mods share those files).
+`subsdk8`, QoL Enhancements `subsdk6`, the memory fix and island hop's code part are patches that touch
+no word another of these mods uses, and island hop's data files are Wilbur's flow, his text and the size table (its
+page says which mods share those files).
 
 **What was tested:** only Peanuts Native, on an AYN Thor (last on 0.1.10, all three together with QoL Enhancements,
 Jubbsticks' Additions and ACNH Combined). The Switch and emulator steps follow how Atmosphere and the
