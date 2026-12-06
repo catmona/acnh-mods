@@ -4,7 +4,11 @@
 //
 // usage: msgtool <romfs in> <romfs out> <spec.tsv>
 //   spec lines (tab separated): <archive glob, e.g. Message/String_*.sarc.zs> <msbt member> <label> <text> <attribute-from label or ->
-//   in <text>, "\n" is a line break and "\\" a backslash.
+//   in <text>, "\n" is a line break and "\\" a backslash; the text "=keep" keeps an existing label's text, and
+//   "=from:<label>" takes that label's text as it is at that line (lines apply in order), so a moved line keeps each
+//   language's own wording.
+//   For an existing label, a given attribute-from label also copies its attributes (in ACNH talk text a prompt's
+//   attribute holds its choice count: 2 x (choices - 1)).
 // For every archive the globs match it writes <romfs out>/<same path> with each label added (or its text replaced), then
 // <romfs out>/System/Resource/ResourceSizeTable.srsizetable: the input table with each written file's entry raised
 // to the RSTB Fixer rule (messages: size rounded up to 32, plus 512; entries are only raised, never lowered).
@@ -23,7 +27,11 @@ if (args.Length != 3)
 }
 var (inDir, outDir, specPath) = (args[0], args[1], args[2]);
 
-var specs = File.ReadAllLines(specPath).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l =>
+// "=size<TAB><romfs path, no .zs><TAB><decompressed size>" lines only raise that file's size-table entry (a file the
+// caller wrote itself, e.g. an event flow).
+var lines = File.ReadAllLines(specPath).Where(l => l.Length > 0 && !l.StartsWith('#')).ToList();
+var extraSizes = lines.Where(l => l.StartsWith("=size\t")).Select(l => l.Split('\t')).ToDictionary(f => f[1], f => long.Parse(f[2]));
+var specs = lines.Where(l => !l.StartsWith("=size\t")).Select(l =>
 {
     var f = l.Split('\t');
     if (f.Length != 5) throw new Exception($"spec line needs 5 fields: {l}");
@@ -54,10 +62,23 @@ foreach (var (rel, edits) in byArchive)
         var msbt = new MsbtFileReader().Read(new MemoryStream(content.Data));
         if (!msbt.HasLbl1) throw new Exception($"{rel}:{e.Member} has no labels");
         var old = msbt.Messages.FirstOrDefault(m => m.Label == e.Label);
-        if (old != null) old.Text = e.Text;
+        var text = e.Text;
+        if (text.StartsWith("=from:"))
+            text = (msbt.Messages.FirstOrDefault(m => m.Label == text[6..]) ?? throw new Exception($"{rel}:{e.Member} has no label {text[6..]}")).Text;
+        var keep = text == "=keep";
+        if (keep && old == null) throw new Exception($"{rel}:{e.Member} has no label {e.Label} to keep");
+        if (old != null)
+        {
+            if (!keep) old.Text = text;
+            if (e.AttrFrom != "-")
+            {
+                var src = msbt.Messages.FirstOrDefault(m => m.Label == e.AttrFrom) ?? throw new Exception($"{rel}:{e.Member} has no label {e.AttrFrom}");
+                (old.Attribute, old.AttributeData, old.StyleIndex) = (src.Attribute, src.AttributeData, src.StyleIndex);
+            }
+        }
         else
         {
-            var msg = new MsbtMessage { Label = e.Label, Text = e.Text };
+            var msg = new MsbtMessage { Label = e.Label, Text = text };
             if (e.AttrFrom != "-")
             {
                 var src = msbt.Messages.FirstOrDefault(m => m.Label == e.AttrFrom) ?? throw new Exception($"{rel}:{e.Member} has no label {e.AttrFrom}");
@@ -72,7 +93,7 @@ foreach (var (rel, edits) in byArchive)
         content.Data = ms.ToArray();
         // read it back: the label holds our text
         var back = new MsbtFileReader().Read(new MemoryStream(content.Data)).Messages.Single(m => m.Label == e.Label);
-        if (back.Text != e.Text) throw new Exception($"{rel}:{e.Member}:{e.Label} reads back as {back.Text}");
+        if (!keep && back.Text != text) throw new Exception($"{rel}:{e.Member}:{e.Label} reads back as {back.Text}");
     }
     var outSarc = new MemoryStream();
     new SarcFileWriter { Alignment = ModManagerAlignment() }.Write(sarc, outSarc);
@@ -84,6 +105,8 @@ foreach (var (rel, edits) in byArchive)
     File.WriteAllBytes(dst, comp.ToArray());
     sizes[rel.EndsWith(".zs") ? rel[..^3] : rel] = dec.Length;
 }
+
+foreach (var (k, n) in extraSizes) sizes[k] = n;
 
 // size table (RSTC: magic, u32 crc count, u32 name count, {crc32, size, dlc} x n, {char[128] name, size, dlc} x m)
 const string RstbPath = "System/Resource/ResourceSizeTable.srsizetable";
